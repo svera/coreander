@@ -150,7 +150,9 @@ func canonicalize(version string) (string, bool) {
 	if i := strings.IndexByte(version, '-'); i > 0 {
 		version = version[:i]
 	}
-	if !strings.HasPrefix(version, "v") {
+	if strings.HasPrefix(version, "V") {
+		version = "v" + version[1:]
+	} else if !strings.HasPrefix(version, "v") {
 		version = "v" + version
 	}
 	if !semver.IsValid(version) {
