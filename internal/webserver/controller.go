@@ -30,7 +30,7 @@ type Controllers struct {
 	Series      *series.Controller
 }
 
-func SetupControllers(cfg Config, db *gorm.DB, idx *index.BleveIndexer, sender Sender, appFs afero.Fs, authorDataSource author.DataSource, reviewProvider document.ReviewProvider, dataSourceLinkProviders ...author.DataSourceLinkProvider) Controllers {
+func SetupControllers(cfg Config, db *gorm.DB, idx *index.BleveIndexer, sender Sender, appFs afero.Fs, authorDataSource author.DataSource, reviewProvider document.ReviewProvider, dataSourceLinkProviders ...model.DataSourceLinkProvider) Controllers {
 	usersRepository := &model.UserRepository{DB: db}
 	invitationsRepository := &model.InvitationRepository{DB: db}
 	highlightsRepository := &model.HighlightRepository{DB: db, Idx: idx, IllustratedMinAmount: cfg.IllustratedMinAmount}
@@ -120,6 +120,6 @@ func SetupControllers(cfg Config, db *gorm.DB, idx *index.BleveIndexer, sender S
 		Documents:   document.NewController(highlightsRepository, usersRepository, readingRepository, annotationsRepository, sender, idx, appFs, documentsCfg, translator, reviewProvider, authorDataSource, dataSourceLinkProviders...),
 		Home:        home.NewController(highlightsRepository, readingRepository, sender, idx, homeCfg),
 		Authors:     authorsController,
-		Search:      search.NewController(highlightsRepository, readingRepository, sender, idx, searchCfg),
+		Search:      search.NewController(highlightsRepository, readingRepository, sender, idx, searchCfg, dataSourceLinkProviders...),
 		Series:      series.NewController(highlightsRepository, readingRepository, sender, idx, seriesCfg, appFs)}
 }

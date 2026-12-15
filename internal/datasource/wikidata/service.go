@@ -389,7 +389,7 @@ func (a WikidataSource) authorFromEntityIDs(ids []string, entities map[string]go
 func getMostAccurateID(ids []string, entities *map[string]gowikidata.Entity, firstPublicationDateUpperBound date.Date) (string, float64) {
 	for _, rank := range ranks {
 		for _, id := range ids {
-			if bornAfterPublication((*entities)[id].Claims[propertyDateOfBirth], firstPublicationDateUpperBound) {
+			if len(ids) > 1 && !birthDateCompatibleWithPublication((*entities)[id].Claims[propertyDateOfBirth], firstPublicationDateUpperBound) {
 				continue
 			}
 			claimValue, exists := (*entities)[id].Claims[propertyInstanceOf]
@@ -407,8 +407,11 @@ func getMostAccurateID(ids []string, entities *map[string]gowikidata.Entity, fir
 	return "", InstanceUnknown
 }
 
-func bornAfterPublication(claim []gowikidata.Claim, firstPublicationDateUpperBound date.Date) bool {
-	if firstPublicationDateUpperBound == date.Zero || len(claim) == 0 {
+func birthDateCompatibleWithPublication(claim []gowikidata.Claim, firstPublicationDateUpperBound date.Date) bool {
+	if firstPublicationDateUpperBound == date.Zero {
+		return true
+	}
+	if len(claim) == 0 {
 		return false
 	}
 	birth := parseDate(claim)
@@ -424,9 +427,9 @@ func bornAfterPublication(claim []gowikidata.Claim, firstPublicationDateUpperBou
 	case precisiondate.PrecisionDay:
 		earliest = birth.Date
 	default:
-		return false
+		return true
 	}
-	return earliest > firstPublicationDateUpperBound
+	return earliest <= firstPublicationDateUpperBound
 }
 
 func parseGender(claim gowikidata.Claim) float64 {
