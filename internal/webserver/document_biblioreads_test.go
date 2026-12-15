@@ -19,7 +19,6 @@ import (
 	"github.com/svera/coreander/v5/internal/index"
 	"github.com/svera/coreander/v5/internal/metadata"
 	"github.com/svera/coreander/v5/internal/webserver"
-	authorcontroller "github.com/svera/coreander/v5/internal/webserver/controller/author"
 	"github.com/svera/coreander/v5/internal/webserver/controller/document"
 	"github.com/svera/coreander/v5/internal/webserver/infrastructure"
 	"github.com/svera/coreander/v5/internal/webserver/model"
@@ -206,7 +205,7 @@ func TestFailedReviewEnrichmentLeavesNoAlert(t *testing.T) {
 	}
 }
 
-func newDataSourceProvidersTestApp(t *testing.T, source *fakeBookSource, provider document.ReviewProvider, dataSourceLinkProvider authorcontroller.DataSourceLinkProvider) (*fiber.App, *index.BleveIndexer) {
+func newDataSourceProvidersTestApp(t *testing.T, source *fakeBookSource, provider document.ReviewProvider, dataSourceLinkProvider model.DataSourceLinkProvider) (*fiber.App, *index.BleveIndexer) {
 	t.Helper()
 	db := infrastructure.Connect(":memory:", 250)
 	sqlDB, err := db.DB()

@@ -15,10 +15,6 @@ type Sender interface {
 	From() string
 }
 
-type DataSourceLinkProvider interface {
-	AuthorLink(author index.Author, language string) datasourcemodel.DataSourceLink
-}
-
 type ProfileInputProvider interface {
 	ProfileServiceName() string
 	ProfileValue(author index.Author) string
@@ -103,11 +99,11 @@ type Controller struct {
 	dataSource              DataSource
 	appFs                   afero.Fs
 	embeddedImagesFS        fs.FS
-	dataSourceLinkProviders []DataSourceLinkProvider
+	dataSourceLinkProviders []model.DataSourceLinkProvider
 	bioProvider             BioProvider
 }
 
-func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config, dataSource DataSource, appFs afero.Fs, embeddedImagesFS fs.FS, dataSourceLinkProviders ...DataSourceLinkProvider) *Controller {
+func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config, dataSource DataSource, appFs afero.Fs, embeddedImagesFS fs.FS, dataSourceLinkProviders ...model.DataSourceLinkProvider) *Controller {
 	return &Controller{
 		hlRepository:            hlRepository,
 		readingRepository:       readingRepository,
@@ -122,21 +118,7 @@ func NewController(hlRepository highlightsRepository, readingRepository readingR
 }
 
 func (a *Controller) authorDataSourceLinks(author index.Author, language string) []datasourcemodel.DataSourceLink {
-	return DataSourceLinks(author, language, a.dataSourceLinkProviders...)
-}
-
-func DataSourceLinks(author index.Author, language string, providers ...DataSourceLinkProvider) []datasourcemodel.DataSourceLink {
-	var links []datasourcemodel.DataSourceLink
-	for _, provider := range providers {
-		if provider == nil {
-			continue
-		}
-		link := provider.AuthorLink(author, language)
-		if link.URL != "" {
-			links = append(links, link)
-		}
-	}
-	return links
+	return model.DataSourceLinks(author, language, a.dataSourceLinkProviders...)
 }
 
 func (a *Controller) profileInputs(author index.Author, lang, style, invalidName, submittedValue string) []ProfileInput {

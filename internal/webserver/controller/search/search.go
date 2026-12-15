@@ -141,7 +141,7 @@ func (s *Controller) renderAuthorSearch(c fiber.Ctx, session model.Session, page
 	authorDataSourceLinks := make(map[string][]datasourcemodel.DataSourceLink, len(authorResults.Hits()))
 	lang := c.Locals("Lang").(string)
 	for _, author := range authorResults.Hits() {
-		authorDataSourceLinks[author.Slug] = s.authorDataSourceLinks(author, lang)
+		authorDataSourceLinks[author.Slug] = model.DataSourceLinks(author, lang, s.dataSourceLinkProviders...)
 	}
 	templateVars["AuthorDataSourceLinks"] = authorDataSourceLinks
 	templateVars["Paginator"] = view.Pagination(model.MaxPagesNavigator, authorResults, c.Queries())

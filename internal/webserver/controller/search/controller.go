@@ -1,7 +1,6 @@
 package search
 
 import (
-	datasourcemodel "github.com/svera/coreander/v5/internal/datasource/model"
 	"github.com/svera/coreander/v5/internal/index"
 	"github.com/svera/coreander/v5/internal/result"
 	"github.com/svera/coreander/v5/internal/webserver/model"
@@ -14,10 +13,6 @@ const (
 
 type Sender interface {
 	From() string
-}
-
-type AuthorDataSourceLinkProvider interface {
-	AuthorLink(author index.Author, language string) datasourcemodel.DataSourceLink
 }
 
 type IdxReader interface {
@@ -50,10 +45,10 @@ type Controller struct {
 	idx                     IdxReader
 	sender                  Sender
 	config                  Config
-	dataSourceLinkProviders []AuthorDataSourceLinkProvider
+	dataSourceLinkProviders []model.DataSourceLinkProvider
 }
 
-func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config, dataSourceLinkProviders ...AuthorDataSourceLinkProvider) *Controller {
+func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config, dataSourceLinkProviders ...model.DataSourceLinkProvider) *Controller {
 	return &Controller{
 		hlRepository:            hlRepository,
 		readingRepository:       readingRepository,
@@ -62,18 +57,4 @@ func NewController(hlRepository highlightsRepository, readingRepository readingR
 		config:                  cfg,
 		dataSourceLinkProviders: dataSourceLinkProviders,
 	}
-}
-
-func (s *Controller) authorDataSourceLinks(author index.Author, language string) []datasourcemodel.DataSourceLink {
-	var links []datasourcemodel.DataSourceLink
-	for _, provider := range s.dataSourceLinkProviders {
-		if provider == nil {
-			continue
-		}
-		link := provider.AuthorLink(author, language)
-		if link.URL != "" {
-			links = append(links, link)
-		}
-	}
-	return links
 }
