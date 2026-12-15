@@ -88,6 +88,32 @@ func newBiblioReadsTestApp(t *testing.T, source *fakeBookSource) (*fiber.App, *i
 	return newDataSourceProvidersTestApp(t, source, nil, nil)
 }
 
+func TestAuthorSearchCardShowsGoodreadsLinkWhenAvailable(t *testing.T) {
+	app, idx := newBiblioReadsTestApp(t, nil)
+	for _, author := range []index.Author{
+		{Slug: "jane-doe", Name: "Jane Doe", DataSourceReferences: map[string]string{"goodreads": "879.Plato"}},
+		{Slug: "john-doe", Name: "John Doe"},
+	} {
+		if err := idx.IndexAuthor(author); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	page := getPage(t, app, "/authors?search=jane")
+	card := page.Find("#list .list-group-item")
+	if got := card.Find(`a[href="https://www.goodreads.com/author/show/879.Plato"]`).Length(); got != 1 {
+		t.Fatalf("expected Goodreads author link in search card, got %d", got)
+	}
+	if got := strings.TrimSpace(card.Find(`a[href="https://www.goodreads.com/author/show/879.Plato"]`).Text()); got != "Goodreads" {
+		t.Fatalf("expected Goodreads link label, got %q", got)
+	}
+
+	page = getPage(t, app, "/authors?search=john")
+	if got := page.Find(`#list a[href*="goodreads.com/author/"]`).Length(); got != 0 {
+		t.Fatalf("authors without a Goodreads reference must not show a link, got %d", got)
+	}
+}
+
 func TestReviewEnrichmentProgressBanner(t *testing.T) {
 	source := &fakeBookSource{searchErr: biblioreads.ErrUnavailable}
 	app, idx := newBiblioReadsTestApp(t, source)

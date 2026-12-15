@@ -196,20 +196,29 @@ func TestRetrieveAuthorsBatch(t *testing.T) {
 }
 
 type candidateWikidata struct {
-	entities map[string]gowikidata.Entity
+	entities  map[string]gowikidata.Entity
+	searchIDs []string
 }
 
 func (w candidateWikidata) NewSearch(string, string) (SearchEntitiesRequest, error) {
-	return candidateSearch{}, nil
+	return candidateSearch{ids: w.searchIDs}, nil
 }
 func (w candidateWikidata) NewGetEntities([]string) (GetEntitiesRequest, error) {
 	return candidateEntities{w.entities}, nil
 }
 
-type candidateSearch struct{}
+type candidateSearch struct{ ids []string }
 
-func (candidateSearch) Get() (*gowikidata.SearchEntitiesResponse, error) {
-	return &gowikidata.SearchEntitiesResponse{SearchResult: []gowikidata.SearchEntity{{ID: "Q1"}, {ID: "Q2"}}}, nil
+func (c candidateSearch) Get() (*gowikidata.SearchEntitiesResponse, error) {
+	ids := c.ids
+	if ids == nil {
+		ids = []string{"Q1", "Q2"}
+	}
+	result := &gowikidata.SearchEntitiesResponse{}
+	for _, id := range ids {
+		result.SearchResult = append(result.SearchResult, gowikidata.SearchEntity{ID: id})
+	}
+	return result, nil
 }
 
 type candidateEntities struct{ entities map[string]gowikidata.Entity }
@@ -241,27 +250,32 @@ func TestAuthorSearchPublicationConstraint(t *testing.T) {
 		birth     string
 		precision float64
 		cutoff    date.Date
+		fallback  string
 		want      string
 	}{
-		{"later year", "+1901-01-01T00:00:00Z", precisiondate.PrecisionDay, cutoff, "Q2"},
-		{"later day", "+1900-06-16T00:00:00Z", precisiondate.PrecisionDay, cutoff, "Q2"},
-		{"same day", "+1900-06-15T00:00:00Z", precisiondate.PrecisionDay, cutoff, "Q1"},
-		{"same month", "+1900-06-00T00:00:00Z", precisiondate.PrecisionMonth, cutoff, "Q1"},
-		{"later month", "+1900-07-00T00:00:00Z", precisiondate.PrecisionMonth, cutoff, "Q2"},
-		{"same year", "+1900-00-00T00:00:00Z", precisiondate.PrecisionYear, cutoff, "Q1"},
-		{"later year precision", "+1901-00-00T00:00:00Z", precisiondate.PrecisionYear, cutoff, "Q2"},
-		{"unknown birth", "", 0, cutoff, "Q1"},
-		{"coarse birth", "+1900-00-00T00:00:00Z", precisiondate.PrecisionDecade, cutoff, "Q1"},
-		{"malformed birth", "2T00:00:00Z", precisiondate.PrecisionDay, cutoff, "Q1"},
-		{"BCE birth after publication", "-0100-06-16T00:00:00Z", precisiondate.PrecisionDay, date.New(-100, 6, 15), "Q2"},
-		{"BCE month after publication", "-0100-07-00T00:00:00Z", precisiondate.PrecisionMonth, date.New(-100, 6, 15), "Q2"},
-		{"unknown publication", "+2000-01-01T00:00:00Z", precisiondate.PrecisionDay, date.Zero, "Q1"},
+		{"later year", "+1901-01-01T00:00:00Z", precisiondate.PrecisionDay, cutoff, "", "Q2"},
+		{"later day", "+1900-06-16T00:00:00Z", precisiondate.PrecisionDay, cutoff, "", "Q2"},
+		{"same day", "+1900-06-15T00:00:00Z", precisiondate.PrecisionDay, cutoff, "", "Q1"},
+		{"same month", "+1900-06-00T00:00:00Z", precisiondate.PrecisionMonth, cutoff, "", "Q1"},
+		{"later month", "+1900-07-00T00:00:00Z", precisiondate.PrecisionMonth, cutoff, "", "Q2"},
+		{"same year", "+1900-00-00T00:00:00Z", precisiondate.PrecisionYear, cutoff, "", "Q1"},
+		{"later year precision", "+1901-00-00T00:00:00Z", precisiondate.PrecisionYear, cutoff, "", "Q2"},
+		{"unknown birth", "", 0, cutoff, "", "Q2"},
+		{"coarse birth", "+1900-00-00T00:00:00Z", precisiondate.PrecisionDecade, cutoff, "", "Q1"},
+		{"malformed birth", "2T00:00:00Z", precisiondate.PrecisionDay, cutoff, "", "Q2"},
+		{"BCE birth after publication", "-0100-06-16T00:00:00Z", precisiondate.PrecisionDay, date.New(-100, 6, 15), "-0200-01-01T00:00:00Z", "Q2"},
+		{"BCE month after publication", "-0100-07-00T00:00:00Z", precisiondate.PrecisionMonth, date.New(-100, 6, 15), "-0200-01-01T00:00:00Z", "Q2"},
+		{"unknown publication", "+2000-01-01T00:00:00Z", precisiondate.PrecisionDay, date.Zero, "", "Q1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			fallbackBirth := tt.fallback
+			if fallbackBirth == "" {
+				fallbackBirth = "+1800-01-01T00:00:00Z"
+			}
 			source := NewWikidataSource(candidateWikidata{entities: map[string]gowikidata.Entity{
 				"Q1": testPerson(tt.birth, tt.precision, "preferred"),
-				"Q2": testPerson("", 0, "normal"),
+				"Q2": testPerson(fallbackBirth, precisiondate.PrecisionDay, "normal"),
 			}})
 			author, err := source.SearchAuthor("Example", []string{"en"}, tt.cutoff)
 			if err != nil || author == nil || author.Links()["wikidata"] != tt.want {
@@ -278,6 +292,30 @@ func TestAuthorSearchPublicationConstraint(t *testing.T) {
 				t.Fatalf("RetrieveAuthors = %v, %v; want %s", batched, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestAuthorSearchRejectsCandidatesWithoutBirthDateWhenPublicationKnown(t *testing.T) {
+	source := NewWikidataSource(candidateWikidata{entities: map[string]gowikidata.Entity{
+		"Q1": testPerson("", 0, "preferred"),
+		"Q2": testPerson("2T00:00:00Z", precisiondate.PrecisionDay, "normal"),
+	}})
+	author, err := source.SearchAuthor("Example", nil, date.New(1900, 12, 31))
+	if err != nil || author != nil {
+		t.Fatalf("expected candidates without a usable birth date to be discarded, got %v, %v", author, err)
+	}
+}
+
+func TestAuthorSearchSingleCandidateIgnoresPublicationCutoff(t *testing.T) {
+	source := NewWikidataSource(candidateWikidata{
+		entities: map[string]gowikidata.Entity{
+			"Q1": testPerson("", 0, "preferred"),
+		},
+		searchIDs: []string{"Q1"},
+	})
+	author, err := source.SearchAuthor("Example", nil, date.New(1900, 12, 31))
+	if err != nil || author == nil || author.Links()["wikidata"] != "Q1" {
+		t.Fatalf("single candidate should be retained despite missing birth date, got %v, %v", author, err)
 	}
 }
 

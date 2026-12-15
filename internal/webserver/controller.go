@@ -111,6 +111,11 @@ func SetupControllers(cfg Config, db *gorm.DB, idx *index.BleveIndexer, sender S
 	}
 	go authorsController.MigrateJPEGsToWebP()
 
+	searchDataSourceLinkProviders := make([]search.AuthorDataSourceLinkProvider, len(dataSourceLinkProviders))
+	for i, provider := range dataSourceLinkProviders {
+		searchDataSourceLinkProviders[i] = provider
+	}
+
 	return Controllers{
 		Annotations: annotation.NewController(annotationsRepository, idx),
 		Auth:        auth.NewController(usersRepository, sender, authCfg, translator),
@@ -120,6 +125,6 @@ func SetupControllers(cfg Config, db *gorm.DB, idx *index.BleveIndexer, sender S
 		Documents:   document.NewController(highlightsRepository, usersRepository, readingRepository, annotationsRepository, sender, idx, appFs, documentsCfg, translator, reviewProvider, authorDataSource, dataSourceLinkProviders...),
 		Home:        home.NewController(highlightsRepository, readingRepository, sender, idx, homeCfg),
 		Authors:     authorsController,
-		Search:      search.NewController(highlightsRepository, readingRepository, sender, idx, searchCfg),
+		Search:      search.NewController(highlightsRepository, readingRepository, sender, idx, searchCfg, searchDataSourceLinkProviders...),
 		Series:      series.NewController(highlightsRepository, readingRepository, sender, idx, seriesCfg, appFs)}
 }
