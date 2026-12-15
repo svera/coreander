@@ -25,8 +25,15 @@
     {{template "partials/count-and-sort" dict "Results" .Results "Lang" .Lang "DataSourceName" .DataSourceName "SortURL" .SortURL "SortBy" .SortBy "AdditionalSortOptions" .AdditionalSortOptions "FilterIdPrefix" "author"}}
 </div>
 
-<div class="row">
-    <div id="search-filters-sidebar-col" class="col-12 col-xl-3 mt-xl-5">
+<div class="row search-results-layout">
+    <div class="col-12 col-xl-9 search-results-content">
+        {{template "partials/list-placeholder" .}}
+
+        <div id="list" hx-get="{{.URLPath}}" hx-include="#search-filters-form, #sort-by" hx-select="#list-fragment-body" hx-trigger="update from:body" hx-indicator="#placeholder-indicator" class="list-group list-group-flush">
+            {{ template "partials/docs-list-content" . }}
+        </div>
+    </div>
+    <div id="search-filters-sidebar-col" class="col-12 col-xl-3 mt-xl-5 order-xl-first">
         <div class="offcanvas-xl offcanvas-start search-filters-sidebar-sticky" tabindex="-1" id="author-search-filters-offcanvas" aria-labelledby="author-search-filters-offcanvas-label">
             <div class="offcanvas-header">
                 <h5 class="offcanvas-title" id="author-search-filters-offcanvas-label">{{t .Lang "Filters"}}</h5>
@@ -35,13 +42,6 @@
             <div class="offcanvas-body">
                 {{template "partials/search-filters-sidebar-content" .}}
             </div>
-        </div>
-    </div>
-    <div class="col-12 col-xl-9">
-        {{template "partials/list-placeholder" .}}
-
-        <div id="list" hx-get="{{.URLPath}}" hx-include="#search-filters-form, #sort-by" hx-select="#list-fragment-body" hx-trigger="update from:body" hx-indicator="#placeholder-indicator" class="list-group list-group-flush">
-            {{ template "partials/docs-list-content" . }}
         </div>
     </div>
 </div>

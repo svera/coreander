@@ -175,6 +175,45 @@ main .form-control:focus {
     margin-inline: 0;
 }
 
+.search-results-layout:has(#list .search-empty-state) > #search-filters-sidebar-col {
+    display: block !important;
+    order: 1 !important;
+    width: 100%;
+    max-width: 760px;
+    margin: 0 auto;
+    margin-top: 0 !important;
+}
+
+.search-results-layout:has(#list .search-empty-state) > .search-results-content {
+    width: 100%;
+}
+
+.search-results-layout:has(#list .search-empty-state) .search-filters-sidebar-sticky {
+    position: static;
+    max-height: none;
+    overflow: visible;
+}
+
+@media (max-width: 1199.98px) {
+    .search-results-layout:has(#list .search-empty-state) .offcanvas-xl {
+        position: static;
+        width: auto;
+        visibility: visible;
+        transform: none;
+        border: 0;
+        background: transparent;
+    }
+
+    .search-results-layout:has(#list .search-empty-state) .offcanvas-header {
+        display: none;
+    }
+
+    .search-results-layout:has(#list .search-empty-state) .offcanvas-body {
+        padding: 0;
+        overflow: visible;
+    }
+}
+
 @media (min-width: 768px) {
     .document-detail-layout {
         display: grid;

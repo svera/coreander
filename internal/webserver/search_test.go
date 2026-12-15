@@ -149,6 +149,82 @@ func TestUnifiedSearch(t *testing.T) {
 	}
 }
 
+func TestEmptyFilteredResultsLayout(t *testing.T) {
+	app := bootstrapApp(infrastructure.Connect(":memory:", 250), &infrastructure.NoEmail{},
+		loadDirInMemoryFs("testdata/library"), webserver.Config{})
+	cookie, err := login(app, "admin@example.com", "admin", t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := highlight(cookie, app, "john-doe-test-epub", http.MethodPost, t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("highlight status = %d", response.StatusCode)
+	}
+
+	for _, tc := range []struct {
+		name, path, header string
+		empty              bool
+	}{
+		{"documents empty", "/search?type=documents&search=nonexistentterm", "#list-header", true},
+		{"documents results", "/search?type=documents&search=john", "#list-header", false},
+		{"authors empty", "/search?type=authors&search=nonexistentterm", "#list-header", true},
+		{"authors results", "/search?type=authors&search=john", "#list-header", false},
+		{"author empty", "/authors/john-doe?subjects=non-existing-subject", "#author-list-header", true},
+		{"author results", "/authors/john-doe", "#author-list-header", false},
+		{"series empty", "/series/the-lord-of-the-rings?subjects=non-existing-subject", "#series-list-header", true},
+		{"series results", "/series/the-lord-of-the-rings", "#series-list-header", false},
+		{"similar empty", "/documents/john-doe-test-epub/similar?subjects=non-existing-subject", "#list-header", true},
+		{"highlights empty", "/highlights?subjects=non-existing-subject", "#highlight-list-header", true},
+		{"highlights results", "/highlights", "#highlight-list-header", false},
+	} {
+		for _, fragment := range []bool{false, true} {
+			name := tc.name
+			if fragment {
+				name += " fragment"
+			}
+			t.Run(name, func(t *testing.T) {
+				req := mustGetRequest(t, tc.path)
+				req.AddCookie(cookie)
+				if fragment {
+					req.Header.Set("HX-Request", "true")
+				}
+				response, err := app.Test(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer response.Body.Close()
+				if response.StatusCode != http.StatusOK {
+					t.Fatalf("status = %d", response.StatusCode)
+				}
+				doc, err := goquery.NewDocumentFromReader(response.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				list := "#list"
+				if fragment {
+					list = "#list-fragment-body"
+				} else {
+					layout := doc.Find(".search-results-layout")
+					if layout.Find("#search-filters-form").Length() != 1 ||
+						layout.Find(".search-results-content + #search-filters-sidebar-col").Length() != 1 {
+						t.Error("expected one filter form after the results in the layout")
+					}
+				}
+				if got := doc.Find(list+" .search-empty-state").Length() == 1; got != tc.empty {
+					t.Errorf("empty-state marker = %v, want %v", got, tc.empty)
+				}
+				if got := doc.Find(tc.header+` button[data-bs-toggle="offcanvas"]`).Length() != 0; got == tc.empty {
+					t.Errorf("mobile filters button present = %v, empty = %v", got, tc.empty)
+				}
+			})
+		}
+	}
+}
+
 func TestSearchTabEndpoints(t *testing.T) {
 	app := bootstrapApp(infrastructure.Connect(":memory:", 250), &infrastructure.NoEmail{},
 		loadDirInMemoryFs("testdata/library"), webserver.Config{})
