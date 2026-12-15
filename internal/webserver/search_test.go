@@ -210,15 +210,19 @@ func TestEmptyFilteredResultsLayout(t *testing.T) {
 				} else {
 					layout := doc.Find(".search-results-layout")
 					if layout.Find("#search-filters-form").Length() != 1 ||
-						layout.Find(".search-results-content + #search-filters-sidebar-col").Length() != 1 {
-						t.Error("expected one filter form after the results in the layout")
+						layout.Find("#search-filters-sidebar-col + .search-results-content").Length() != 1 {
+						t.Error("expected one filter form before the results in the layout")
 					}
 				}
 				if got := doc.Find(list+" .search-empty-state").Length() == 1; got != tc.empty {
 					t.Errorf("empty-state marker = %v, want %v", got, tc.empty)
 				}
-				if got := doc.Find(tc.header+` button[data-bs-toggle="offcanvas"]`).Length() != 0; got == tc.empty {
-					t.Errorf("mobile filters button present = %v, empty = %v", got, tc.empty)
+				hasMobileFilters := doc.Find(tc.header+` button[data-bs-toggle="offcanvas"]`).Length() != 0
+				if tc.empty && hasMobileFilters {
+					t.Error("unexpected mobile filters button with no results")
+				}
+				if !tc.empty && !hasMobileFilters {
+					t.Error("missing mobile filters button with results")
 				}
 			})
 		}

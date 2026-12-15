@@ -175,9 +175,17 @@ main .form-control:focus {
     margin-inline: 0;
 }
 
+.search-results-layout > #search-filters-sidebar-col {
+    order: 2;
+}
+
+.search-results-layout > .search-results-content {
+    order: 1;
+}
+
 .search-results-layout:has(#list .search-empty-state) > #search-filters-sidebar-col {
     display: block !important;
-    order: 1 !important;
+    order: 2 !important;
     width: 100%;
     max-width: 760px;
     margin: 0 auto;
@@ -186,6 +194,7 @@ main .form-control:focus {
 
 .search-results-layout:has(#list .search-empty-state) > .search-results-content {
     width: 100%;
+    order: 1 !important;
 }
 
 .search-results-layout:has(#list .search-empty-state) .search-filters-sidebar-sticky {
@@ -211,6 +220,16 @@ main .form-control:focus {
     .search-results-layout:has(#list .search-empty-state) .offcanvas-body {
         padding: 0;
         overflow: visible;
+    }
+}
+
+@media (min-width: 1200px) {
+    .search-results-layout > #search-filters-sidebar-col {
+        order: 1;
+    }
+
+    .search-results-layout > .search-results-content {
+        order: 2;
     }
 }
 

@@ -4,14 +4,7 @@
 </div>
 
 <div class="row search-results-layout">
-    <div class="col-12 col-xl-9 search-results-content">
-        {{template "partials/list-placeholder" .}}
-
-        <div id="list" hx-get="{{.URLPath}}" hx-include="#search-filters-form, #sort-by" hx-select="#list-fragment-body" hx-trigger="update from:body" hx-indicator="#placeholder-indicator" class="list-group list-group-flush">
-            {{ template "partials/docs-list-content" . }}
-        </div>
-    </div>
-    <div id="search-filters-sidebar-col" class="col-12 col-xl-3 mt-xl-5 order-xl-first">
+    <div id="search-filters-sidebar-col" class="col-12 col-xl-3 mt-xl-5">
         <div class="offcanvas-xl offcanvas-start search-filters-sidebar-sticky" tabindex="-1" id="series-search-filters-offcanvas" aria-labelledby="series-search-filters-offcanvas-label">
             <div class="offcanvas-header">
                 <h5 class="offcanvas-title" id="series-search-filters-offcanvas-label">{{t .Lang "Filters"}}</h5>
@@ -20,6 +13,13 @@
             <div class="offcanvas-body">
                 {{template "partials/search-filters-sidebar-content" .}}
             </div>
+        </div>
+    </div>
+    <div class="col-12 col-xl-9 search-results-content">
+        {{template "partials/list-placeholder" .}}
+
+        <div id="list" hx-get="{{.URLPath}}" hx-include="#search-filters-form, #sort-by" hx-select="#list-fragment-body" hx-trigger="update from:body" hx-indicator="#placeholder-indicator" class="list-group list-group-flush">
+            {{ template "partials/docs-list-content" . }}
         </div>
     </div>
 </div>
