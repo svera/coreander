@@ -14,6 +14,13 @@ import (
 
 func (a *Controller) Update(c fiber.Ctx) error {
 	authorSlug := c.Params("slug")
+	source := c.Query("source")
+	if source == biblioreads.Source {
+		return a.updateGoodreadsProfile(c)
+	}
+	if source != "" && (a.dataSource == nil || source != a.dataSource.ReferenceKey()) {
+		return fiber.ErrBadRequest
+	}
 	supportedLanguages := c.Locals("SupportedLanguages").([]string)
 	lang := c.Locals("Lang").(string)
 	session, _ := c.Locals("Session").(model.Session)
@@ -91,7 +98,7 @@ func (a *Controller) Update(c fiber.Ctx) error {
 		"ImageVersion":              a.getImageVersion(author.Slug),
 		"Lang":                      lang,
 		"Session":                   session,
-		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", ""),
+		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", "", ""),
 	}
 	a.addBioVars(templateVars, template, author, lang)
 
@@ -102,16 +109,16 @@ func (a *Controller) Update(c fiber.Ctx) error {
 	return nil
 }
 
-func (a *Controller) UpdateGoodreadsProfile(c fiber.Ctx) error {
+func (a *Controller) updateGoodreadsProfile(c fiber.Ctx) error {
 	authorSlug := c.Params("slug")
 	if authorSlug == "" {
 		return fiber.ErrBadRequest
 	}
 
-	id, err := a.goodreadsProfileSource.NormalizeAuthorID(c.FormValue("goodreadsID"))
+	id, err := a.goodreadsProfileSource.NormalizeAuthorID(c.FormValue("sourceID"))
 	if err != nil {
 		log.Printf("Invalid Goodreads profile for %s: %s", authorSlug, err)
-		return a.renderInvalidProfileUpdate(c, "goodreadsID")
+		return a.renderInvalidProfileUpdate(c, "sourceID")
 	}
 
 	lang := c.Locals("Lang").(string)

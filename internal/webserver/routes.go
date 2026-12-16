@@ -157,7 +157,6 @@ func routes(app *fiber.App, controllers Controllers, jwtSecret []byte, sender Se
 	app.Get("/authors/:slug/bio", controllers.Authors.Bio)
 	app.Post("/authors/:slug/bio", alwaysRequireAuthentication, RequireAdmin, controllers.Authors.RefreshBio)
 	app.Put("/authors/:slug", alwaysRequireAuthentication, RequireAdmin, controllers.Authors.Update)
-	app.Put("/authors/:slug/goodreads-profile", alwaysRequireAuthentication, RequireAdmin, controllers.Authors.UpdateGoodreadsProfile)
 	app.Post("/authors/:slug/image", alwaysRequireAuthentication, RequireAdmin, controllers.Authors.UploadImage)
 
 	app.Get("/series/:slug", controllers.Series.Documents)

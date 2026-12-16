@@ -55,20 +55,12 @@ func AuthorDataSourceReference(author index.Author, provider AuthorDataSourcePro
 	return author.DataSourceReferences[key]
 }
 
-func NewMetadataProfileInput(provider ProfileInputProvider, author index.Author, style string) ProfileInput {
-	action := "/authors/" + author.Slug
+func NewMetadataProfileInput(provider AuthorDataSourceProfileProvider, author index.Author, style string) ProfileInput {
+	action := "/authors/" + author.Slug + "?source=" + provider.ReferenceKey()
 	if style == "clear" {
-		action += "?style=clear"
+		action += "&style=clear"
 	}
 	return NewProfileInput(provider, author, "sourceID", "put", action)
-}
-
-func NewGoodreadsProfileInput(provider ProfileInputProvider, author index.Author, style string) ProfileInput {
-	action := "/authors/" + author.Slug + "/goodreads-profile"
-	if style == "clear" {
-		action += "?style=clear"
-	}
-	return NewProfileInput(provider, author, "goodreadsID", "put", action)
 }
 
 // IdxReader defines a set of author reading operations over an index
@@ -133,14 +125,25 @@ func (a *Controller) authorDataSourceLinks(author index.Author, language string)
 	return model.DataSourceLinks(author, language, a.dataSourceLinkProviders...)
 }
 
-func (a *Controller) profileInputs(author index.Author, lang, style, invalidName, submittedValue string) []ProfileInput {
+func (a *Controller) profileInputs(author index.Author, lang, style, invalidName, submittedValue, invalidSource string) []ProfileInput {
 	var inputs []ProfileInput
 	if a.dataSource != nil {
-		inputs = append(inputs, NewMetadataProfileInput(a.dataSource, author, style))
+		input := NewMetadataProfileInput(a.dataSource, author, style)
+		if invalidName == input.Name && (invalidSource == "" || invalidSource == a.dataSource.ReferenceKey()) {
+			input.Value = submittedValue
+			input.Invalid = true
+			input.ErrorMessage = "Enter a valid profile URL or ID."
+			input.ErrorID = "profile-error-" + author.Slug
+		}
+		inputs = append(inputs, input)
 	}
 	if a.bioProvider == nil || a.bioProvider.ProfileServiceName() != a.goodreadsProfileSource.ProfileServiceName() {
-		input := NewGoodreadsProfileInput(a.goodreadsProfileSource, author, style)
-		if invalidName == input.Name {
+		action := "/authors/" + author.Slug + "?source=" + biblioreads.Source
+		if style == "clear" {
+			action += "&style=clear"
+		}
+		input := NewProfileInput(a.goodreadsProfileSource, author, "sourceID", "put", action)
+		if invalidName == input.Name && (invalidSource == "" || invalidSource == biblioreads.Source) {
 			input.Value = submittedValue
 			input.Invalid = true
 			input.ErrorMessage = "Enter a valid profile URL or ID."
@@ -159,7 +162,7 @@ func (a *Controller) profileInputs(author index.Author, lang, style, invalidName
 		input.FormID = "author-bio-refresh"
 		input.Indicator = "#author-bio"
 		input.Disabled = "find button"
-		if invalidName == input.Name {
+		if invalidName == input.Name && invalidSource == "" {
 			input.Value = submittedValue
 			input.Invalid = true
 			input.ErrorMessage = "Enter a valid profile URL or ID."

@@ -391,8 +391,8 @@ func TestLocalizedAuthorBioUsesCurrentLanguageOnAuthorPage(t *testing.T) {
 	}
 	page := getPageWithCookie(t, app, admin, "/authors/john-doe/summary?l=es")
 	form := page.Find("#update-author-form-john-doe")
-	if form.Find(`input[name="sourceID"]`).Length() != 1 ||
-		form.Find(`input[name="goodreadsID"]`).Length() != 1 ||
+	if form.Find(`input[name="sourceID"]`).Length() != 2 ||
+		form.Find(`input[name="sourceID"][aria-label*="Goodreads"]`).Length() != 1 ||
 		form.Find("input").Length() != 2 ||
 		form.Find(`input[name="catalogBioID"]`).Length() != 0 {
 		t.Fatal("the metadata and Goodreads profile inputs must be shown without a duplicate biography input")
@@ -453,9 +453,9 @@ func TestMetadataProfileUpdateRefreshesBiography(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := parseHTMLResponse(t, response)
-		if response.StatusCode != http.StatusOK || page.Find(`input[name="sourceID"]`).Length() != 1 ||
+		if response.StatusCode != http.StatusOK || page.Find(`input[name="sourceID"]`).Length() != 2 ||
 			page.Find(`input[name="catalogBioID"]`).Length() != 0 {
-			t.Fatalf("unified update must return a single metadata profile input: status=%d", response.StatusCode)
+			t.Fatalf("unified update must return metadata and Goodreads profile inputs without a duplicate biography input: status=%d", response.StatusCode)
 		}
 		stored, err := idx.Author(author.Slug, "es")
 		if err != nil {
@@ -590,11 +590,12 @@ func TestAuthorUpdateGuidance(t *testing.T) {
 				if lang != "en" && guidance.Text() == "Update the author's external profile links below. The label on each field identifies its service." {
 					t.Fatalf("%s: guidance was not translated: %q", lang, guidance.Text())
 				}
-				if form.Find(`input[name="sourceID"][aria-label]`).Length() != 1 ||
-					form.Find(`input[name="goodreadsID"][aria-label]`).Length() != 1 {
+				if form.Find(`input[name="sourceID"][aria-label*="Wikidata"]`).Length() != 1 ||
+					(form.Find(`input[name="sourceID"][aria-label*="Goodreads"]`).Length() == 1) == enabled ||
+					(form.Find(`input[name="goodreadsID"][aria-label]`).Length() == 1) != enabled {
 					t.Fatalf("%s: expected labelled controls for available sources", lang)
 				}
-				wikidataInput := form.Find(`input[name="sourceID"]`)
+				wikidataInput := form.Find(`input[name="sourceID"][aria-label*="Wikidata"]`)
 				label := wikidataInput.AttrOr("aria-label", "")
 				if !strings.Contains(label, "Wikidata") ||
 					(lang != "en" && label == "Wikidata profile") {
@@ -634,23 +635,24 @@ func TestGoodreadsProfileLinkEditing(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := getPageWithCookie(t, app, admin, "/authors/john-doe/summary")
-	form := page.Find(`#update-author-form-john-doe form[hx-put="/authors/john-doe/goodreads-profile"]`)
-	if form.Find(`input[name="goodreadsID"]`).AttrOr("value", "") != "https://www.goodreads.com/author/show/1.John_Doe" ||
-		page.Find(`#update-author-form-john-doe input[name="sourceID"]`).Length() != 1 {
+	form := page.Find(`#update-author-form-john-doe form[hx-put="/authors/john-doe?source=goodreads"]`)
+	if form.Find(`input[name="sourceID"][aria-label*="Goodreads"]`).AttrOr("value", "") != "https://www.goodreads.com/author/show/1.John_Doe" ||
+		page.Find(`#update-author-form-john-doe input[name="sourceID"]`).Length() != 2 {
 		t.Fatal("the admin author panel must show prefilled Goodreads and Wikidata profile inputs")
 	}
 
-	response, err := putRequest(url.Values{"goodreadsID": {"https://example.com/author/879"}}, admin, app, "/authors/john-doe/goodreads-profile", t)
+	response, err := putRequest(url.Values{"sourceID": {"https://example.com/author/879"}}, admin, app, "/authors/john-doe?source=goodreads", t)
 	if err != nil {
 		t.Fatal(err)
 	}
 	page = parseHTMLResponse(t, response)
 	if response.StatusCode != http.StatusBadRequest ||
-		page.Find(`#update-author-form-john-doe.show input[name="goodreadsID"][aria-invalid="true"]`).AttrOr("value", "") != "https://example.com/author/879" {
+		page.Find(`#update-author-form-john-doe.show input[name="sourceID"][aria-label*="Goodreads"][aria-invalid="true"]`).AttrOr("value", "") != "https://example.com/author/879" ||
+		page.Find(`#update-author-form-john-doe.show input[name="sourceID"][aria-label*="Wikidata"][aria-invalid="true"]`).Length() != 0 {
 		t.Fatal("invalid Goodreads profiles must preserve the open form and show a validation error")
 	}
 
-	response, err = putRequest(url.Values{"goodreadsID": {"https://www.goodreads.com/author/show/879.Plato/"}}, admin, app, "/authors/john-doe/goodreads-profile", t)
+	response, err = putRequest(url.Values{"sourceID": {"https://www.goodreads.com/author/show/879.Plato/"}}, admin, app, "/authors/john-doe?source=goodreads", t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,11 +666,11 @@ func TestGoodreadsProfileLinkEditing(t *testing.T) {
 		stored.DataSourceReferences["wikidata"] != "Q1234" ||
 		stored.DataSourceReferences["website"] != "https://example.com" ||
 		stored.Bio.Source != "existing" || stored.Bio.Text["en"] != "Existing bio" ||
-		page.Find(`input[name="goodreadsID"]`).AttrOr("value", "") != "https://www.goodreads.com/author/show/879.Plato" {
+		page.Find(`input[name="sourceID"][aria-label*="Goodreads"]`).AttrOr("value", "") != "https://www.goodreads.com/author/show/879.Plato" {
 		t.Fatal("updating the Goodreads profile must only change its reference, preserving other author data")
 	}
 
-	response, err = putRequest(url.Values{"goodreadsID": {"  "}}, admin, app, "/authors/john-doe/goodreads-profile", t)
+	response, err = putRequest(url.Values{"sourceID": {"  "}}, admin, app, "/authors/john-doe?source=goodreads", t)
 	if err != nil {
 		t.Fatal(err)
 	}

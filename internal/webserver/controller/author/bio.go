@@ -100,7 +100,7 @@ func (a *Controller) renderAuthorSummary(c fiber.Ctx, author index.Author, lang,
 		"AuthorDataSourceReference": AuthorDataSourceReference(author, a.dataSource),
 		"DataSourceLinks":           a.authorDataSourceLinks(author, lang),
 		"ImageVersion":              a.getImageVersion(author.Slug),
-		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), invalidProfile, c.FormValue(invalidProfile)),
+		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), invalidProfile, c.FormValue(invalidProfile), c.Query("source")),
 		"InvalidProfile":            invalidProfile != "",
 	}
 	a.addBioVars(vars, template, author, lang)

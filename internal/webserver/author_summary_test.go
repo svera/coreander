@@ -169,10 +169,11 @@ func TestUpdateUsesDataSourceProfileParser(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if page.Find(`input[name="sourceID"]`).Length() != 1 {
+			metadataInput := page.Find(`input[name="sourceID"][aria-label="Example catalog profile"]`)
+			if metadataInput.Length() != 1 || page.Find(`input[name="sourceID"]`).Length() != 2 {
 				t.Fatal("updated author summary must include the correction form")
 			}
-			if value := page.Find(`input[name="sourceID"]`).AttrOr("value", ""); value != "https://example.org/authors/alice" {
+			if value := metadataInput.AttrOr("value", ""); value != "https://example.org/authors/alice" {
 				t.Fatalf("expected the provider profile URL in the form, got %q", value)
 			}
 			if description := strings.TrimSpace(page.Find("p.capitalize.lead").Text()); description != "Updated author metadata" {
@@ -493,7 +494,7 @@ func TestDocumentAuthorProfileUsesMetadataSource(t *testing.T) {
 		}
 		if path == "/documents/unlinked" {
 			form := page.Find(`#update-author-form-jane-doe`)
-			input := form.Find(`form[hx-put="/authors/jane-doe?style=clear"] input[name="sourceID"]`)
+			input := form.Find(`form[hx-put="/authors/jane-doe?source=wikidata&style=clear"] input[name="sourceID"]`)
 			if input.Length() != 1 || form.Find(`input[name="sourceID"]`).Length() != 1 ||
 				input.AttrOr("value", "") != "https://www.wikidata.org/wiki/Q1234" ||
 				input.AttrOr("aria-label", "") != "Wikidata profile" {
