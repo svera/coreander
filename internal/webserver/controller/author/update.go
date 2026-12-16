@@ -7,7 +7,6 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/rickb777/date/v2"
-	"github.com/svera/coreander/v5/internal/datasource/biblioreads"
 	"github.com/svera/coreander/v5/internal/index"
 	"github.com/svera/coreander/v5/internal/webserver/model"
 )
@@ -15,10 +14,12 @@ import (
 func (a *Controller) Update(c fiber.Ctx) error {
 	authorSlug := c.Params("slug")
 	source := c.Query("source")
-	if source == biblioreads.Source {
-		return a.updateGoodreadsProfile(c)
-	}
 	if source != "" && (a.dataSource == nil || source != a.dataSource.ReferenceKey()) {
+		for _, provider := range a.profileLinkProviders {
+			if source == provider.ReferenceKey() {
+				return a.updateProfileLink(c, provider)
+			}
+		}
 		return fiber.ErrBadRequest
 	}
 	supportedLanguages := c.Locals("SupportedLanguages").([]string)
@@ -109,15 +110,15 @@ func (a *Controller) Update(c fiber.Ctx) error {
 	return nil
 }
 
-func (a *Controller) updateGoodreadsProfile(c fiber.Ctx) error {
+func (a *Controller) updateProfileLink(c fiber.Ctx, provider ProfileLinkProvider) error {
 	authorSlug := c.Params("slug")
 	if authorSlug == "" {
 		return fiber.ErrBadRequest
 	}
 
-	id, err := a.goodreadsProfileSource.NormalizeAuthorID(c.FormValue("sourceID"))
+	id, err := provider.NormalizeAuthorID(c.FormValue("sourceID"))
 	if err != nil {
-		log.Printf("Invalid Goodreads profile for %s: %s", authorSlug, err)
+		log.Printf("Invalid %s profile for %s: %s", provider.ProfileServiceName(), authorSlug, err)
 		return a.renderInvalidProfileUpdate(c, "sourceID")
 	}
 
@@ -130,7 +131,7 @@ func (a *Controller) updateGoodreadsProfile(c fiber.Ctx) error {
 	if author.Slug == "" {
 		return fiber.ErrNotFound
 	}
-	if err := a.idx.UpdateAuthorDataSourceReference(authorSlug, biblioreads.Source, id); err != nil {
+	if err := a.idx.UpdateAuthorDataSourceReference(authorSlug, provider.ReferenceKey(), id); err != nil {
 		log.Println(err)
 		return fiber.ErrInternalServerError
 	}

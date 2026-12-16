@@ -5,7 +5,6 @@ import (
 
 	"github.com/rickb777/date/v2"
 	"github.com/spf13/afero"
-	"github.com/svera/coreander/v5/internal/datasource/biblioreads"
 	datasourcemodel "github.com/svera/coreander/v5/internal/datasource/model"
 	"github.com/svera/coreander/v5/internal/index"
 	"github.com/svera/coreander/v5/internal/result"
@@ -24,6 +23,11 @@ type ProfileInputProvider interface {
 type AuthorDataSourceProfileProvider interface {
 	ProfileInputProvider
 	ReferenceKey() string
+}
+
+type ProfileLinkProvider interface {
+	AuthorDataSourceProfileProvider
+	NormalizeAuthorID(value string) (string, error)
 }
 
 type ProfileInput struct {
@@ -55,7 +59,7 @@ func AuthorDataSourceReference(author index.Author, provider AuthorDataSourcePro
 	return author.DataSourceReferences[key]
 }
 
-func NewMetadataProfileInput(provider AuthorDataSourceProfileProvider, author index.Author, style string) ProfileInput {
+func NewSourceProfileInput(provider AuthorDataSourceProfileProvider, author index.Author, style string) ProfileInput {
 	action := "/authors/" + author.Slug + "?source=" + provider.ReferenceKey()
 	if style == "clear" {
 		action += "&style=clear"
@@ -90,6 +94,7 @@ type Config struct {
 	ClientImageCacheTTL    int
 	ServerImageCacheTTL    int
 	ReviewSourceConfigured bool
+	ProfileLinkProviders   []ProfileLinkProvider
 }
 
 type Controller struct {
@@ -102,8 +107,8 @@ type Controller struct {
 	appFs                   afero.Fs
 	embeddedImagesFS        fs.FS
 	dataSourceLinkProviders []model.DataSourceLinkProvider
+	profileLinkProviders    []ProfileLinkProvider
 	bioProvider             BioProvider
-	goodreadsProfileSource  *biblioreads.BioSource
 }
 
 func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config, dataSource DataSource, appFs afero.Fs, embeddedImagesFS fs.FS, dataSourceLinkProviders ...model.DataSourceLinkProvider) *Controller {
@@ -117,7 +122,7 @@ func NewController(hlRepository highlightsRepository, readingRepository readingR
 		appFs:                   appFs,
 		embeddedImagesFS:        embeddedImagesFS,
 		dataSourceLinkProviders: dataSourceLinkProviders,
-		goodreadsProfileSource:  biblioreads.NewBioSource(nil),
+		profileLinkProviders:    cfg.ProfileLinkProviders,
 	}
 }
 
@@ -128,8 +133,8 @@ func (a *Controller) authorDataSourceLinks(author index.Author, language string)
 func (a *Controller) profileInputs(author index.Author, lang, style, invalidName, submittedValue, invalidSource string) []ProfileInput {
 	var inputs []ProfileInput
 	if a.dataSource != nil {
-		input := NewMetadataProfileInput(a.dataSource, author, style)
-		if invalidName == input.Name && (invalidSource == "" || invalidSource == a.dataSource.ReferenceKey()) {
+		input := NewSourceProfileInput(a.dataSource, author, style)
+		if invalidName == input.Name && invalidSource == a.dataSource.ReferenceKey() {
 			input.Value = submittedValue
 			input.Invalid = true
 			input.ErrorMessage = "Enter a valid profile URL or ID."
@@ -137,13 +142,15 @@ func (a *Controller) profileInputs(author index.Author, lang, style, invalidName
 		}
 		inputs = append(inputs, input)
 	}
-	if a.bioProvider == nil || a.bioProvider.ProfileServiceName() != a.goodreadsProfileSource.ProfileServiceName() {
-		action := "/authors/" + author.Slug + "?source=" + biblioreads.Source
-		if style == "clear" {
-			action += "&style=clear"
+	for _, provider := range a.profileLinkProviders {
+		if a.dataSource != nil && provider.ReferenceKey() == a.dataSource.ReferenceKey() {
+			continue
 		}
-		input := NewProfileInput(a.goodreadsProfileSource, author, "sourceID", "put", action)
-		if invalidName == input.Name && (invalidSource == "" || invalidSource == biblioreads.Source) {
+		if a.bioProvider != nil && a.bioProvider.ProfileServiceName() == provider.ProfileServiceName() {
+			continue
+		}
+		input := NewSourceProfileInput(provider, author, style)
+		if invalidName == input.Name && invalidSource == provider.ReferenceKey() {
 			input.Value = submittedValue
 			input.Invalid = true
 			input.ErrorMessage = "Enter a valid profile URL or ID."

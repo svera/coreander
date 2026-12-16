@@ -87,6 +87,7 @@ func SetupControllers(cfg Config, db *gorm.DB, idx *index.BleveIndexer, sender S
 		ClientImageCacheTTL:    cfg.ClientDynamicImageCacheTTL,
 		ServerImageCacheTTL:    cfg.ServerDynamicImageCacheTTL,
 		ReviewSourceConfigured: cfg.ReviewSourceConfigured,
+		ProfileLinkProviders:   cfg.AuthorProfileLinkProviders,
 	}
 
 	seriesCfg := series.Config{
