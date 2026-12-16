@@ -28,8 +28,7 @@
   }
 
   function updatePin() {
-    if (!pinMediaQuery.matches || window.getComputedStyle(column).display === "none" ||
-        document.querySelector("#list .search-empty-state")) {
+    if (!pinMediaQuery.matches || window.getComputedStyle(column).display === "none") {
       clearPin();
       ticking = false;
       return;
