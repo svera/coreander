@@ -149,7 +149,12 @@ func TestSeriesFilters(t *testing.T) {
 					if doc.Find("#series-search-filters-offcanvas #document-search-filters-sidebar").Length() != 1 {
 						t.Error("Expected responsive document filters panel")
 					}
-					if target, _ := doc.Find("#series-list-header button").Attr("data-bs-target"); target != "#series-search-filters-offcanvas" {
+					button := doc.Find("#series-list-header button[data-bs-toggle=offcanvas]")
+					if tc.query == "?subjects=non-existing-subject" {
+						if button.Length() != 0 {
+							t.Error("Unexpected mobile filters button with no results")
+						}
+					} else if target, _ := button.Attr("data-bs-target"); target != "#series-search-filters-offcanvas" {
 						t.Errorf("Unexpected mobile filters target: %s", target)
 					}
 					if include, _ := doc.Find("#list").Attr("hx-include"); include != "#search-filters-form, #sort-by" {
