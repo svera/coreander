@@ -7,6 +7,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/rickb777/date/v2"
+	"github.com/svera/coreander/v5/internal/datasource/biblioreads"
 	"github.com/svera/coreander/v5/internal/index"
 	"github.com/svera/coreander/v5/internal/webserver/model"
 )
@@ -99,4 +100,38 @@ func (a *Controller) Update(c fiber.Ctx) error {
 		return fiber.ErrInternalServerError
 	}
 	return nil
+}
+
+func (a *Controller) UpdateGoodreadsProfile(c fiber.Ctx) error {
+	authorSlug := c.Params("slug")
+	if authorSlug == "" {
+		return fiber.ErrBadRequest
+	}
+
+	id, err := a.goodreadsProfileSource.NormalizeAuthorID(c.FormValue("goodreadsID"))
+	if err != nil {
+		log.Printf("Invalid Goodreads profile for %s: %s", authorSlug, err)
+		return a.renderInvalidProfileUpdate(c, "goodreadsID")
+	}
+
+	lang := c.Locals("Lang").(string)
+	author, err := a.idx.Author(authorSlug, lang)
+	if err != nil {
+		log.Println(err)
+		return fiber.ErrInternalServerError
+	}
+	if author.Slug == "" {
+		return fiber.ErrNotFound
+	}
+	if err := a.idx.UpdateAuthorDataSourceReference(authorSlug, biblioreads.Source, id); err != nil {
+		log.Println(err)
+		return fiber.ErrInternalServerError
+	}
+
+	author, err = a.idx.Author(authorSlug, lang)
+	if err != nil {
+		log.Println(err)
+		return fiber.ErrInternalServerError
+	}
+	return a.renderAuthorSummary(c, author, lang, "")
 }

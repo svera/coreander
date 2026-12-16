@@ -5,6 +5,7 @@ import (
 
 	"github.com/rickb777/date/v2"
 	"github.com/spf13/afero"
+	"github.com/svera/coreander/v5/internal/datasource/biblioreads"
 	datasourcemodel "github.com/svera/coreander/v5/internal/datasource/model"
 	"github.com/svera/coreander/v5/internal/index"
 	"github.com/svera/coreander/v5/internal/result"
@@ -62,6 +63,14 @@ func NewMetadataProfileInput(provider ProfileInputProvider, author index.Author,
 	return NewProfileInput(provider, author, "sourceID", "put", action)
 }
 
+func NewGoodreadsProfileInput(provider ProfileInputProvider, author index.Author, style string) ProfileInput {
+	action := "/authors/" + author.Slug + "/goodreads-profile"
+	if style == "clear" {
+		action += "?style=clear"
+	}
+	return NewProfileInput(provider, author, "goodreadsID", "put", action)
+}
+
 // IdxReader defines a set of author reading operations over an index
 type IdxReader interface {
 	SearchAuthors(searchFields index.AuthorSearchFields, page, resultsPerPage int) (result.Paginated[[]index.Author], error)
@@ -69,6 +78,7 @@ type IdxReader interface {
 	FirstAuthorPublicationDateUpperBound(slug string) (date.Date, error)
 	Author(slug, lang string) (index.Author, error)
 	IndexAuthor(author index.Author) error
+	UpdateAuthorDataSourceReference(slug, source, value string) error
 	Languages() ([]string, error)
 }
 
@@ -101,6 +111,7 @@ type Controller struct {
 	embeddedImagesFS        fs.FS
 	dataSourceLinkProviders []model.DataSourceLinkProvider
 	bioProvider             BioProvider
+	goodreadsProfileSource  *biblioreads.BioSource
 }
 
 func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config, dataSource DataSource, appFs afero.Fs, embeddedImagesFS fs.FS, dataSourceLinkProviders ...model.DataSourceLinkProvider) *Controller {
@@ -114,6 +125,7 @@ func NewController(hlRepository highlightsRepository, readingRepository readingR
 		appFs:                   appFs,
 		embeddedImagesFS:        embeddedImagesFS,
 		dataSourceLinkProviders: dataSourceLinkProviders,
+		goodreadsProfileSource:  biblioreads.NewBioSource(nil),
 	}
 }
 
@@ -125,6 +137,16 @@ func (a *Controller) profileInputs(author index.Author, lang, style, invalidName
 	var inputs []ProfileInput
 	if a.dataSource != nil {
 		inputs = append(inputs, NewMetadataProfileInput(a.dataSource, author, style))
+	}
+	if a.bioProvider == nil || a.bioProvider.ProfileServiceName() != a.goodreadsProfileSource.ProfileServiceName() {
+		input := NewGoodreadsProfileInput(a.goodreadsProfileSource, author, style)
+		if invalidName == input.Name {
+			input.Value = submittedValue
+			input.Invalid = true
+			input.ErrorMessage = "Enter a valid profile URL or ID."
+			input.ErrorID = "profile-error-" + author.Slug
+		}
+		inputs = append(inputs, input)
 	}
 	_, unifiedBio := a.metadataBioProvider()
 	if a.bioProvider != nil && !unifiedBio {

@@ -91,16 +91,20 @@ func (a *Controller) renderInvalidProfileUpdate(c fiber.Ctx, inputName string) e
 
 func (a *Controller) renderAuthorSummary(c fiber.Ctx, author index.Author, lang, invalidProfile string) error {
 	session, _ := c.Locals("Session").(model.Session)
+	template := "partials/author-summary"
+	if c.Query("style") == "clear" {
+		template = "partials/author-summary-doc-detail"
+	}
 	vars := fiber.Map{
 		"Author": author, "Lang": lang, "Session": session,
 		"AuthorDataSourceReference": AuthorDataSourceReference(author, a.dataSource),
 		"DataSourceLinks":           a.authorDataSourceLinks(author, lang),
 		"ImageVersion":              a.getImageVersion(author.Slug),
-		"ProfileInputs":             a.profileInputs(author, lang, "", invalidProfile, c.FormValue(invalidProfile)),
+		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), invalidProfile, c.FormValue(invalidProfile)),
 		"InvalidProfile":            invalidProfile != "",
 	}
-	a.addBioVars(vars, "partials/author-summary", author, lang)
-	if err := c.Render("partials/author-summary", vars); err != nil {
+	a.addBioVars(vars, template, author, lang)
+	if err := c.Render(template, vars); err != nil {
 		log.Println(err)
 		return fiber.ErrInternalServerError
 	}

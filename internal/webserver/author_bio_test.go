@@ -391,9 +391,11 @@ func TestLocalizedAuthorBioUsesCurrentLanguageOnAuthorPage(t *testing.T) {
 	}
 	page := getPageWithCookie(t, app, admin, "/authors/john-doe/summary?l=es")
 	form := page.Find("#update-author-form-john-doe")
-	if form.Find(`input[name="sourceID"]`).Length() != 1 || form.Find("input").Length() != 1 ||
+	if form.Find(`input[name="sourceID"]`).Length() != 1 ||
+		form.Find(`input[name="goodreadsID"]`).Length() != 1 ||
+		form.Find("input").Length() != 2 ||
 		form.Find(`input[name="catalogBioID"]`).Length() != 0 {
-		t.Fatal("metadata and biographies from the same service must share a single profile input")
+		t.Fatal("the metadata and Goodreads profile inputs must be shown without a duplicate biography input")
 	}
 	if page.Find(`[hx-get="/authors/john-doe/bio"]`).Length() != 1 || len(result.calls) != 0 {
 		t.Fatal("a known profile must enable lazy biography retrieval without requesting the source")
@@ -589,7 +591,7 @@ func TestAuthorUpdateGuidance(t *testing.T) {
 					t.Fatalf("%s: guidance was not translated: %q", lang, guidance.Text())
 				}
 				if form.Find(`input[name="sourceID"][aria-label]`).Length() != 1 ||
-					(form.Find(`input[name="goodreadsID"][aria-label]`).Length() == 1) != enabled {
+					form.Find(`input[name="goodreadsID"][aria-label]`).Length() != 1 {
 					t.Fatalf("%s: expected labelled controls for available sources", lang)
 				}
 				wikidataInput := form.Find(`input[name="sourceID"]`)
@@ -611,6 +613,73 @@ func TestAuthorUpdateGuidance(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestGoodreadsProfileLinkEditing(t *testing.T) {
+	app, idx := newAuthorBioTestAppWithSource(t, nil, nil, nil)
+	author := seedBioTestAuthor(t, idx, map[string]string{
+		"wikidata":  "Q1234",
+		"goodreads": "1.John_Doe",
+		"website":   "https://example.com",
+	})
+	if err := idx.StoreAuthorBio(author.Slug, index.AuthorBio{
+		Source: "existing", Language: "en", Text: map[string]string{"en": "Existing bio"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	admin, err := login(app, "admin@example.com", "admin", t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := getPageWithCookie(t, app, admin, "/authors/john-doe/summary")
+	form := page.Find(`#update-author-form-john-doe form[hx-put="/authors/john-doe/goodreads-profile"]`)
+	if form.Find(`input[name="goodreadsID"]`).AttrOr("value", "") != "https://www.goodreads.com/author/show/1.John_Doe" ||
+		page.Find(`#update-author-form-john-doe input[name="sourceID"]`).Length() != 1 {
+		t.Fatal("the admin author panel must show prefilled Goodreads and Wikidata profile inputs")
+	}
+
+	response, err := putRequest(url.Values{"goodreadsID": {"https://example.com/author/879"}}, admin, app, "/authors/john-doe/goodreads-profile", t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = parseHTMLResponse(t, response)
+	if response.StatusCode != http.StatusBadRequest ||
+		page.Find(`#update-author-form-john-doe.show input[name="goodreadsID"][aria-invalid="true"]`).AttrOr("value", "") != "https://example.com/author/879" {
+		t.Fatal("invalid Goodreads profiles must preserve the open form and show a validation error")
+	}
+
+	response, err = putRequest(url.Values{"goodreadsID": {"https://www.goodreads.com/author/show/879.Plato/"}}, admin, app, "/authors/john-doe/goodreads-profile", t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = parseHTMLResponse(t, response)
+	stored, err := idx.Author("john-doe", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK ||
+		stored.DataSourceReferences["goodreads"] != "879.Plato" ||
+		stored.DataSourceReferences["wikidata"] != "Q1234" ||
+		stored.DataSourceReferences["website"] != "https://example.com" ||
+		stored.Bio.Source != "existing" || stored.Bio.Text["en"] != "Existing bio" ||
+		page.Find(`input[name="goodreadsID"]`).AttrOr("value", "") != "https://www.goodreads.com/author/show/879.Plato" {
+		t.Fatal("updating the Goodreads profile must only change its reference, preserving other author data")
+	}
+
+	response, err = putRequest(url.Values{"goodreadsID": {"  "}}, admin, app, "/authors/john-doe/goodreads-profile", t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	stored, err = idx.Author("john-doe", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || stored.DataSourceReferences["goodreads"] != "" ||
+		stored.DataSourceReferences["wikidata"] != "Q1234" || stored.Bio.Source != "existing" {
+		t.Fatal("clearing Goodreads must remove only its reference without changing biography sourcing")
 	}
 }
 
