@@ -25,6 +25,11 @@ type AuthorDataSourceProfileProvider interface {
 	ReferenceKey() string
 }
 
+type ProfileLinkProvider interface {
+	AuthorDataSourceProfileProvider
+	NormalizeAuthorID(value string) (string, error)
+}
+
 type ProfileInput struct {
 	Name         string
 	ServiceName  string
@@ -54,10 +59,10 @@ func AuthorDataSourceReference(author index.Author, provider AuthorDataSourcePro
 	return author.DataSourceReferences[key]
 }
 
-func NewMetadataProfileInput(provider ProfileInputProvider, author index.Author, style string) ProfileInput {
-	action := "/authors/" + author.Slug
+func NewSourceProfileInput(provider AuthorDataSourceProfileProvider, author index.Author, style string) ProfileInput {
+	action := "/authors/" + author.Slug + "?source=" + provider.ReferenceKey()
 	if style == "clear" {
-		action += "?style=clear"
+		action += "&style=clear"
 	}
 	return NewProfileInput(provider, author, "sourceID", "put", action)
 }
@@ -69,6 +74,7 @@ type IdxReader interface {
 	FirstAuthorPublicationDateUpperBound(slug string) (date.Date, error)
 	Author(slug, lang string) (index.Author, error)
 	IndexAuthor(author index.Author) error
+	UpdateAuthorDataSourceReference(slug, source, value string) error
 	Languages() ([]string, error)
 }
 
@@ -88,6 +94,7 @@ type Config struct {
 	ClientImageCacheTTL    int
 	ServerImageCacheTTL    int
 	ReviewSourceConfigured bool
+	ProfileLinkProviders   []ProfileLinkProvider
 }
 
 type Controller struct {
@@ -100,6 +107,7 @@ type Controller struct {
 	appFs                   afero.Fs
 	embeddedImagesFS        fs.FS
 	dataSourceLinkProviders []model.DataSourceLinkProvider
+	profileLinkProviders    []ProfileLinkProvider
 	bioProvider             BioProvider
 }
 
@@ -114,6 +122,7 @@ func NewController(hlRepository highlightsRepository, readingRepository readingR
 		appFs:                   appFs,
 		embeddedImagesFS:        embeddedImagesFS,
 		dataSourceLinkProviders: dataSourceLinkProviders,
+		profileLinkProviders:    cfg.ProfileLinkProviders,
 	}
 }
 
@@ -121,10 +130,33 @@ func (a *Controller) authorDataSourceLinks(author index.Author, language string)
 	return model.DataSourceLinks(author, language, a.dataSourceLinkProviders...)
 }
 
-func (a *Controller) profileInputs(author index.Author, lang, style, invalidName, submittedValue string) []ProfileInput {
+func (a *Controller) profileInputs(author index.Author, lang, style, invalidName, submittedValue, invalidSource string) []ProfileInput {
 	var inputs []ProfileInput
 	if a.dataSource != nil {
-		inputs = append(inputs, NewMetadataProfileInput(a.dataSource, author, style))
+		input := NewSourceProfileInput(a.dataSource, author, style)
+		if invalidName == input.Name && invalidSource == a.dataSource.ReferenceKey() {
+			input.Value = submittedValue
+			input.Invalid = true
+			input.ErrorMessage = "Enter a valid profile URL or ID."
+			input.ErrorID = "profile-error-" + author.Slug
+		}
+		inputs = append(inputs, input)
+	}
+	for _, provider := range a.profileLinkProviders {
+		if a.dataSource != nil && provider.ReferenceKey() == a.dataSource.ReferenceKey() {
+			continue
+		}
+		if a.bioProvider != nil && a.bioProvider.ProfileServiceName() == provider.ProfileServiceName() {
+			continue
+		}
+		input := NewSourceProfileInput(provider, author, style)
+		if invalidName == input.Name && invalidSource == provider.ReferenceKey() {
+			input.Value = submittedValue
+			input.Invalid = true
+			input.ErrorMessage = "Enter a valid profile URL or ID."
+			input.ErrorID = "profile-error-" + author.Slug
+		}
+		inputs = append(inputs, input)
 	}
 	_, unifiedBio := a.metadataBioProvider()
 	if a.bioProvider != nil && !unifiedBio {
@@ -137,7 +169,7 @@ func (a *Controller) profileInputs(author index.Author, lang, style, invalidName
 		input.FormID = "author-bio-refresh"
 		input.Indicator = "#author-bio"
 		input.Disabled = "find button"
-		if invalidName == input.Name {
+		if invalidName == input.Name && invalidSource == "" {
 			input.Value = submittedValue
 			input.Invalid = true
 			input.ErrorMessage = "Enter a valid profile URL or ID."

@@ -195,6 +195,36 @@ func (b *BleveIndexer) IndexAuthor(author Author) error {
 	return nil
 }
 
+// UpdateAuthorDataSourceReference changes one author reference without disturbing other links.
+func (b *BleveIndexer) UpdateAuthorDataSourceReference(slug, source, value string) error {
+	if slug == "" || source == "" {
+		return fmt.Errorf("author slug and data source are required")
+	}
+
+	b.authorsMu.Lock()
+	defer b.authorsMu.Unlock()
+
+	author, err := b.authorBySlugLocked(slug)
+	if err != nil {
+		return fmt.Errorf("reading author %s for profile update: %w", slug, err)
+	}
+	if author.Slug == "" {
+		return fmt.Errorf("author %s not found", slug)
+	}
+	if author.DataSourceReferences == nil {
+		author.DataSourceReferences = make(map[string]string)
+	}
+	if value == "" {
+		delete(author.DataSourceReferences, source)
+	} else {
+		author.DataSourceReferences[source] = value
+	}
+	if err := indexAuthor(b.authorsIdx, slug, author); err != nil {
+		return fmt.Errorf("updating author %s profile: %w", slug, err)
+	}
+	return nil
+}
+
 // StoreAuthorBio saves a biography for an indexed author. Texts for the same source and
 // original language are merged with the stored ones, so translations accumulate; any other
 // biography replaces the stored one.

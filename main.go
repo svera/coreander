@@ -23,6 +23,7 @@ import (
 	"github.com/svera/coreander/v5/internal/metadata"
 	"github.com/svera/coreander/v5/internal/versioncheck"
 	"github.com/svera/coreander/v5/internal/webserver"
+	authorcontroller "github.com/svera/coreander/v5/internal/webserver/controller/author"
 	"github.com/svera/coreander/v5/internal/webserver/controller/document"
 	"github.com/svera/coreander/v5/internal/webserver/infrastructure"
 	"github.com/svera/coreander/v5/internal/webserver/model"
@@ -220,6 +221,9 @@ func main() {
 	var reviewProvider document.ReviewProvider
 	biblioReads := biblioreads.NewReviewProvider(biblioreadsClient, biblioReadsAdapter)
 	webserverConfig.AuthorBioProvider = biography.NewService(wikidata.NewBioSource(), nil, idx)
+	webserverConfig.AuthorProfileLinkProviders = []authorcontroller.ProfileLinkProvider{
+		biblioreads.NewBioSource(nil),
+	}
 	if biblioreadsClient != nil {
 		reviewProvider = biblioReads
 	}
