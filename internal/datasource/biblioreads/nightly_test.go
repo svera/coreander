@@ -1,0 +1,336 @@
+package biblioreads
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/svera/coreander/v5/internal/index"
+)
+
+type nightlyClientFunc func(context.Context, string) (BookResponse, error)
+
+func (f nightlyClientFunc) RefreshBook(ctx context.Context, id string) (BookResponse, error) {
+	return f(ctx, id)
+}
+
+func addRefreshDocument(t *testing.T, idx *testIndexer, id, url string) index.Document {
+	t.Helper()
+	doc := index.Document{ID: id, DataSourceScoreValue: 3}
+	doc.Title = id
+	doc = withData(t, doc, DocumentData{
+		URL: url, RatingCount: "10", Enriched: true,
+	})
+	if err := index.IndexDocument(idx.documentsIdx, id, doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+func TestRefreshWindowLocalCalendar(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Madrid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		now, start, end string
+	}{
+		{"2026-03-28 01:59", "2026-03-28 02:00", "2026-03-28 06:00"},
+		{"2026-03-28 02:00", "2026-03-28 02:00", "2026-03-28 06:00"},
+		{"2026-03-28 06:00", "2026-03-29 03:00", "2026-03-29 06:00"},
+		{"2026-03-29 03:30", "2026-03-29 03:00", "2026-03-29 06:00"},
+		{"2026-10-25 05:59", "2026-10-25 02:00", "2026-10-25 06:00"},
+		{"2026-10-25 06:00", "2026-10-26 02:00", "2026-10-26 06:00"},
+	} {
+		t.Run(tt.now, func(t *testing.T) {
+			now, err := time.ParseInLocation("2006-01-02 15:04", tt.now, loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start, end := refreshWindow(now)
+			if start.Format("2006-01-02 15:04") != tt.start || end.Format("2006-01-02 15:04") != tt.end {
+				t.Fatalf("window = %v to %v, want %s to %s", start, end, tt.start, tt.end)
+			}
+		})
+	}
+}
+
+func TestNightlyRefreshResumesAndCompletesOnce(t *testing.T) {
+	idx := newTestIndexer(t, nil)
+	addRefreshDocument(t, idx, "a", "/book/show/1")
+	addRefreshDocument(t, idx, "b", "")
+	addRefreshDocument(t, idx, "c", "/book/show/3")
+	ctx, cancel := context.WithCancel(context.Background())
+	var calls []string
+	client := nightlyClientFunc(func(ctx context.Context, id string) (BookResponse, error) {
+		calls = append(calls, id)
+		if id == "3" {
+			cancel()
+			return BookResponse{}, ctx.Err()
+		}
+		return BookResponse{Rating: "4.5", RatingCount: "20", ResourceID: "work", LegacyBookID: 1}, nil
+	})
+	if err := refreshWindowDocuments(ctx, idx.BleveIndexer, client, 1, "2026-01-01"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	progress, err := idx.ReviewRefreshProgress()
+	if err != nil || progress.After != "b" || progress.CompletedDate != "" {
+		t.Fatalf("progress = %+v, %v", progress, err)
+	}
+	addRefreshDocument(t, idx, "aa", "/book/show/2")
+	calls = nil
+	client = func(_ context.Context, id string) (BookResponse, error) {
+		calls = append(calls, id)
+		return BookResponse{Rating: "4.1", RatingCount: "21", ResourceID: "work", LegacyBookID: 1}, nil
+	}
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 2, "2026-01-02"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(calls, []string{"3"}) {
+		t.Fatalf("resumed calls = %v", calls)
+	}
+	progress, err = idx.ReviewRefreshProgress()
+	if err != nil || progress.After != "" || progress.CompletedDate != "2026-01-02" {
+		t.Fatalf("completed progress = %+v, %v", progress, err)
+	}
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 2, "2026-01-02"); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("completed window ran twice: %v", calls)
+	}
+	calls = nil
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 2, "2026-01-03"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(calls, []string{"1", "2", "3"}) {
+		t.Fatalf("next pass calls = %v", calls)
+	}
+}
+
+func TestNightlyRefreshPreservesRatingsAndCorrections(t *testing.T) {
+	for _, mode := range []string{"error", "zero", "invalid", "incomplete", "corrected", "newer-score"} {
+		t.Run(mode, func(t *testing.T) {
+			idx := newTestIndexer(t, nil)
+			doc := addRefreshDocument(t, idx, "a", "/book/show/1")
+			data := mustData(t, doc)
+			client := nightlyClientFunc(func(context.Context, string) (BookResponse, error) {
+				switch mode {
+				case "error":
+					return BookResponse{}, errors.New("unavailable")
+				case "zero":
+					return BookResponse{Rating: "0", RatingCount: "0"}, nil
+				case "invalid":
+					return BookResponse{Rating: "NaN", RatingCount: "0"}, nil
+				case "incomplete":
+					return BookResponse{Rating: "4.5", RatingCount: "20"}, nil
+				case "corrected":
+					if err := idx.UpdateDataSourceLink(doc.ID, "/book/show/2"); err != nil {
+						t.Fatal(err)
+					}
+				case "newer-score":
+					if err := idx.UpdateDocument(doc.ID, func(update *index.DocumentUpdate) (bool, error) {
+						update.DataSourceScoreValue = 4.8
+						return true, nil
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return BookResponse{Rating: "4.5", RatingCount: "20", ResourceID: "work", LegacyBookID: 1}, nil
+			})
+			err := refreshRating(context.Background(), idx.BleveIndexer, client, doc, data)
+			if err == nil {
+				t.Fatalf("error = %v", err)
+			}
+			current, err := idx.DocumentByID(doc.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 3.0
+			if mode == "corrected" {
+				want = 0
+				if got := mustData(t, current).URL; got != "/book/show/2" {
+					t.Fatalf("link = %s", got)
+				}
+			}
+			if mode == "newer-score" {
+				want = 4.8
+			}
+			if current.DataSourceScoreValue != want {
+				t.Fatalf("score = %v, want %v", current.DataSourceScoreValue, want)
+			}
+		})
+	}
+}
+
+func TestNightlyRefreshFailureDoesNotStarveOtherBooks(t *testing.T) {
+	idx := newTestIndexer(t, nil)
+	addRefreshDocument(t, idx, "a", "/book/show/1")
+	addRefreshDocument(t, idx, "b", "/book/show/2")
+	var calls []string
+	fail := true
+	client := nightlyClientFunc(func(_ context.Context, id string) (BookResponse, error) {
+		calls = append(calls, id)
+		if id == "1" && fail {
+			return BookResponse{}, errors.New("unavailable")
+		}
+		return BookResponse{Rating: "4", RatingCount: "20", ResourceID: "work", LegacyBookID: 1}, nil
+	})
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, "2026-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(calls, []string{"1", "2"}) {
+		t.Fatalf("calls = %v", calls)
+	}
+	doc, err := idx.DocumentByID("b")
+	if err != nil || doc.DataSourceScoreValue != 4 {
+		t.Fatalf("second document score = %v, %v", doc.DataSourceScoreValue, err)
+	}
+	fail = false
+	calls = nil
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, "2026-01-02"); err != nil {
+		t.Fatal(err)
+	}
+	doc, err = idx.DocumentByID("a")
+	if err != nil || doc.DataSourceScoreValue != 4 {
+		t.Fatalf("retried document score = %v, %v", doc.DataSourceScoreValue, err)
+	}
+	if !reflect.DeepEqual(calls, []string{"1", "2"}) {
+		t.Fatalf("retry calls = %v", calls)
+	}
+}
+
+func TestNightlyRefreshDoesNotWriteAfterCancellation(t *testing.T) {
+	idx := newTestIndexer(t, nil)
+	doc := addRefreshDocument(t, idx, "a", "/book/show/1")
+	ctx, cancel := context.WithCancel(context.Background())
+	client := nightlyClientFunc(func(context.Context, string) (BookResponse, error) {
+		cancel()
+		return BookResponse{Rating: "4", RatingCount: "20", ResourceID: "work", LegacyBookID: 1}, nil
+	})
+	if err := refreshRating(ctx, idx.BleveIndexer, client, doc, mustData(t, doc)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want cancellation", err)
+	}
+	current, err := idx.DocumentByID("a")
+	if err != nil || current.DataSourceScoreValue != 3 {
+		t.Fatalf("score after cancellation = %v, %v", current.DataSourceScoreValue, err)
+	}
+}
+
+func TestNightlyRefreshCanceledBeforeIndexReady(t *testing.T) {
+	stop := StartNightlyRefresh(make(chan struct{}), nil, nil, 1)
+	done := make(chan struct{})
+	go func() {
+		stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("worker did not stop while waiting for indexing")
+	}
+}
+
+func TestNightlyRefreshWaitsForWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
+		start, end := refreshWindow(now)
+		if !now.Before(start) {
+			start, _ = refreshWindow(end.Add(time.Second))
+		}
+		time.Sleep(time.Until(start) - time.Minute)
+		idx := &emptyNightlyIndex{}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			runNightly(ctx, idx, nil, 1)
+			close(done)
+		}()
+		synctest.Wait()
+		if idx.searches.Load() != 0 {
+			t.Fatal("worker ran before the window")
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if idx.searches.Load() != 1 {
+			t.Fatalf("searches inside window = %d", idx.searches.Load())
+		}
+		cancel()
+		<-done
+	})
+}
+
+type emptyNightlyIndex struct {
+	progress index.ReviewRefreshProgress
+	searches atomic.Int32
+}
+
+func (i *emptyNightlyIndex) ReviewRefreshProgress() (index.ReviewRefreshProgress, error) {
+	return i.progress, nil
+}
+
+func (i *emptyNightlyIndex) StoreReviewRefreshProgress(progress index.ReviewRefreshProgress) error {
+	i.progress = progress
+	return nil
+}
+
+func (i *emptyNightlyIndex) ReviewRefreshDocuments(string, int) ([]index.Document, error) {
+	i.searches.Add(1)
+	return nil, nil
+}
+
+func (*emptyNightlyIndex) UpdateDocument(string, func(*index.DocumentUpdate) (bool, error)) error {
+	panic("unexpected update")
+}
+
+func TestNightlyRefreshPreventsOlderOnDemandWrite(t *testing.T) {
+	idx := newTestIndexer(t, nil)
+	doc := addRefreshDocument(t, idx, "a", "/book/show/1")
+	client := nightlyClientFunc(func(context.Context, string) (BookResponse, error) {
+		return BookResponse{Rating: "4.5", RatingCount: "20", ResourceID: "work", LegacyBookID: 1}, nil
+	})
+	if err := refreshRating(context.Background(), idx.BleveIndexer, client, doc, mustData(t, doc)); err != nil {
+		t.Fatal(err)
+	}
+	if err := idx.StoreDetails(doc, "/book/show/1", BookResponse{Rating: "2", RatingCount: "5"}); err == nil {
+		t.Fatal("expected stale details to be rejected")
+	}
+	current, err := idx.DocumentByID(doc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.DataSourceScoreValue != 4.5 || mustData(t, current).RatingCount != "20" {
+		t.Fatalf("stale details replaced fresh rating: %+v", current)
+	}
+}
+
+func TestRefreshBookBypassesCache(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"status":"Received","statusCode":200,"rating":"%d","resourceID":"work-id","legacyBookID":1}`, calls.Add(1))
+	}))
+	defer server.Close()
+	client := newTestClient(WithInstances([]string{server.URL}), WithCacheTTL(time.Hour))
+	first, err := client.Book(context.Background(), "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := client.RefreshBook(context.Background(), "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached, err := client.Book(context.Background(), "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Rating != "1" || refreshed.Rating != "2" || cached.Rating != "2" || calls.Load() != 2 {
+		t.Fatalf("ratings = %s, %s, %s; requests = %d", first.Rating, refreshed.Rating, cached.Rating, calls.Load())
+	}
+}

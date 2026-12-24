@@ -88,7 +88,8 @@ type CLIInput struct {
 	ServerDynamicImageCacheTTL int      `env:"SERVER_DYNAMIC_IMAGE_CACHE_TTL" default:"86400" name:"server-dynamic-image-cache-ttl" help:"Server-side cache duration for dynamically generated images (covers, author images) in seconds. Defaults to 24 hours (86400 seconds)."`
 	ReviewSourceInstances      []string `env:"REVIEW_SOURCE_INSTANCES" name:"review-source-instances" sep:"," help:"Comma-separated HTTP or HTTPS BiblioReads endpoints you host or whose operators permit automation. Multiple instances can improve lookup throughput. Required to enable review lookups; omit to disable. May be repeated."`
 	// ReviewSourceCacheTTL defines how long review-source responses are cached in memory, in seconds. Defaults to 24 hours.
-	ReviewSourceCacheTTL int `env:"REVIEW_SOURCE_CACHE_TTL" default:"86400" name:"review-source-cache-ttl" help:"Duration in seconds for which review-source responses are cached in memory. Set to 0 to disable caching. Defaults to 24 hours (86400 seconds)."`
+	ReviewSourceCacheTTL       int  `env:"REVIEW_SOURCE_CACHE_TTL" default:"86400" name:"review-source-cache-ttl" help:"Duration in seconds for which review-source responses are cached in memory. Set to 0 to disable caching. Defaults to 24 hours (86400 seconds)."`
+	ReviewSourceNightlyRefresh bool `env:"REVIEW_SOURCE_NIGHTLY_REFRESH" name:"review-source-nightly-refresh" help:"Refresh matched Goodreads ratings between 2 and 6 a.m. server local time. Requires configured review-source instances."`
 	// ShareCommentMaxSize defines the maximum length for share comments in characters. Defaults to 280.
 	ShareCommentMaxSize int `env:"SHARE_COMMENT_MAX_SIZE" short:"m" default:"280" name:"share-comment-max-size" help:"Maximum length for share comments in characters. Defaults to 280."`
 	// ShareMaxRecipients defines the maximum number of recipients allowed when sharing a document. Defaults to 10.
@@ -145,6 +146,9 @@ func (c CLIInput) Validate() error {
 	// disable caching, so a negative value is most likely a typo.
 	if c.ReviewSourceCacheTTL < 0 {
 		return fmt.Errorf("review-source-cache-ttl must not be negative, got %v", c.ReviewSourceCacheTTL)
+	}
+	if c.ReviewSourceNightlyRefresh && len(c.ReviewSourceInstances) == 0 {
+		return fmt.Errorf("review-source-nightly-refresh requires review-source-instances")
 	}
 	for _, instance := range c.ReviewSourceInstances {
 		u, err := url.Parse(instance)

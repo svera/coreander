@@ -104,6 +104,44 @@ func TestReviewSourceCacheTTLRejectsNegative(t *testing.T) {
 	}
 }
 
+func TestNightlyRefreshRequiresInstances(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		args    []string
+		enabled bool
+		wantErr bool
+	}{
+		{name: "disabled"},
+		{name: "requires instances", args: []string{"--review-source-nightly-refresh"}, wantErr: true},
+		{name: "enabled", args: []string{"--review-source-nightly-refresh", "--review-source-instances=https://br.example.org"}, enabled: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var input CLIInput
+			parser := newCLIParser(t, &input)
+			_, err := parser.Parse(append(tt.args, t.TempDir()))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parse error = %v", err)
+			}
+			if input.ReviewSourceNightlyRefresh != tt.enabled && !tt.wantErr {
+				t.Fatalf("enabled = %v", input.ReviewSourceNightlyRefresh)
+			}
+		})
+	}
+}
+
+func TestNightlyRefreshEnvironment(t *testing.T) {
+	t.Setenv("REVIEW_SOURCE_NIGHTLY_REFRESH", "true")
+	t.Setenv("REVIEW_SOURCE_INSTANCES", "https://br.example.org")
+	var input CLIInput
+	parser := newCLIParser(t, &input)
+	if _, err := parser.Parse([]string{t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if !input.ReviewSourceNightlyRefresh {
+		t.Fatal("nightly refresh was not enabled by environment")
+	}
+}
+
 func newCLIParser(t *testing.T, input *CLIInput) *kong.Kong {
 	t.Helper()
 	parser, err := kong.New(input, kong.Vars{

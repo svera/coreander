@@ -146,7 +146,13 @@ func main() {
 	defer idx.Close()
 
 	idx.BeginIndexing()
-	go startIndex(idx, input.BatchSize, input.LibPath, resolvedIndexWorkers)
+	indexReady := make(chan struct{})
+	go startIndex(idx, input.BatchSize, input.LibPath, resolvedIndexWorkers, indexReady)
+	stopRefresh := func() {}
+	if input.ReviewSourceNightlyRefresh {
+		stopRefresh = biblioreads.StartNightlyRefresh(indexReady, idx, biblioreadsClient, input.BatchSize)
+	}
+	defer stopRefresh()
 
 	sender = &infrastructure.NoEmail{}
 	if input.SmtpServer != "" && input.SmtpUser != "" && input.SmtpPassword != "" {
@@ -236,12 +242,13 @@ func main() {
 	log.Printf("Started listening on port %d\n", input.Port)
 	if err := app.Listen(fmt.Sprintf(":%d", input.Port), fiber.ListenConfig{DisableStartupMessage: true}); err != nil {
 		log.Printf("Server stopped with error: %s", err)
+		stopRefresh()
 		idx.Close()
 		os.Exit(1)
 	}
 }
 
-func startIndex(idx *index.BleveIndexer, batchSize int, libPath string, indexWorkers int) {
+func startIndex(idx *index.BleveIndexer, batchSize int, libPath string, indexWorkers int, ready chan<- struct{}) {
 	start := time.Now().Unix()
 	log.Printf("Indexing documents at %s, this can take a while depending on the size of your library.", libPath)
 	err := idx.AddLibrary(batchSize, input.ForceIndexing, indexWorkers)
@@ -251,6 +258,7 @@ func startIndex(idx *index.BleveIndexer, batchSize int, libPath string, indexWor
 	end := time.Now().Unix()
 	dur, _ := time.ParseDuration(fmt.Sprintf("%ds", end-start))
 	log.Printf("Indexing finished, took %d seconds", int(dur.Seconds()))
+	close(ready)
 
 	// Network-bound, so it runs alongside the CPU-bound TextRank enrichment.
 	go func() {

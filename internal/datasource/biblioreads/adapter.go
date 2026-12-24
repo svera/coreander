@@ -102,6 +102,10 @@ func (p *Enricher) StoreDetails(document index.Document, bookURL string, book Bo
 	if book.Rating == "" && book.RatingCount == "" && !hasIDs {
 		return nil
 	}
+	original, err := index.DataSourceData[DocumentData](document, Source)
+	if err != nil {
+		return err
+	}
 	return p.idx.UpdateDocument(document.ID, func(current *index.DocumentUpdate) (bool, error) {
 		data, err := index.DataSourceData[DocumentData](current.Document, Source)
 		if err != nil {
@@ -109,6 +113,15 @@ func (p *Enricher) StoreDetails(document index.Document, bookURL string, book Bo
 		}
 		if searchQuery(current.Document) != searchQuery(document) || current.Series != document.Series || current.SeriesIndex != document.SeriesIndex || data.URL != bookURL {
 			return false, fmt.Errorf("BiblioReads match changed for document %s", document.ID)
+		}
+		if original.URL != "" && (data.RatingCount != original.RatingCount || data.ResourceID != original.ResourceID ||
+			data.LegacyBookID != original.LegacyBookID || current.DataSourceScoreValue != document.DataSourceScoreValue) {
+			if (book.Rating == "" || current.DataSourceScoreValue == parseRating(book.Rating, document.ID)) &&
+				(book.RatingCount == "" || data.RatingCount == book.RatingCount) &&
+				(!hasIDs || (data.ResourceID == book.ResourceID && data.LegacyBookID == book.LegacyBookID)) {
+				return false, nil
+			}
+			return false, fmt.Errorf("BiblioReads details changed for document %s", document.ID)
 		}
 		changed := false
 		if book.RatingCount != "" && data.RatingCount != book.RatingCount {

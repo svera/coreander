@@ -157,11 +157,20 @@ func (c *Client) SearchBooks(ctx context.Context, query string) (SearchBooksResp
 // Book returns the details of the Goodreads book identified by id, which can be
 // either a numeric ID ("12207444") or an ID with slug ("12207444-la-reina-dragon").
 func (c *Client) Book(ctx context.Context, id string) (BookResponse, error) {
+	return c.book(ctx, id, false)
+}
+
+// RefreshBook bypasses the response cache and updates it with fresh details.
+func (c *Client) RefreshBook(ctx context.Context, id string) (BookResponse, error) {
+	return c.book(ctx, id, true)
+}
+
+func (c *Client) book(ctx context.Context, id string, refresh bool) (BookResponse, error) {
 	var res BookResponse
 	payload := queryURLPayload{
 		QueryURL: goodreadsBaseURL + "/book/show/" + url.PathEscape(id),
 	}
-	err := c.post(ctx, bookScraperPath, payload, &res)
+	err := c.postWithRefresh(ctx, bookScraperPath, payload, &res, refresh)
 	return res, err
 }
 
