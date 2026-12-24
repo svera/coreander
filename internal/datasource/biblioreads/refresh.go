@@ -11,20 +11,26 @@ import (
 	"github.com/svera/coreander/v5/internal/index"
 )
 
-type nightlyIndex interface {
+type scheduledRefreshIndex interface {
 	ReviewRefreshProgress() (index.ReviewRefreshProgress, error)
 	StoreReviewRefreshProgress(index.ReviewRefreshProgress) error
 	ReviewRefreshDocuments(string, int) ([]index.Document, error)
 	UpdateDocument(string, func(*index.DocumentUpdate) (bool, error)) error
 }
 
-type nightlyClient interface {
+type scheduledRefreshClient interface {
 	RefreshBook(context.Context, string) (BookResponse, error)
 }
 
-// StartNightlyRefresh starts one worker after initial library indexing finishes.
+type RefreshSchedule struct {
+	StartHour int
+	EndHour   int
+	Frequency int
+}
+
+// StartScheduledRefresh starts one worker after initial library indexing finishes.
 // The returned function cancels the worker and waits for it to stop.
-func StartNightlyRefresh(ready <-chan struct{}, idx *index.BleveIndexer, client *Client, batchSize, startHour, endHour int) func() {
+func StartScheduledRefresh(ready <-chan struct{}, idx *index.BleveIndexer, client *Client, batchSize int, schedule RefreshSchedule) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -33,7 +39,7 @@ func StartNightlyRefresh(ready <-chan struct{}, idx *index.BleveIndexer, client 
 			return
 		case <-ready:
 		}
-		runNightly(ctx, idx, client, batchSize, startHour, endHour)
+		runScheduledRefresh(ctx, idx, client, batchSize, schedule)
 	})
 	return func() {
 		cancel()
@@ -41,17 +47,17 @@ func StartNightlyRefresh(ready <-chan struct{}, idx *index.BleveIndexer, client 
 	}
 }
 
-func runNightly(ctx context.Context, idx nightlyIndex, client nightlyClient, batchSize, startHour, endHour int) {
+func runScheduledRefresh(ctx context.Context, idx scheduledRefreshIndex, client scheduledRefreshClient, batchSize int, schedule RefreshSchedule) {
 	for ctx.Err() == nil {
 		now := time.Now()
-		start, end := refreshWindow(now, startHour, endHour)
+		start, end := refreshWindow(now, schedule.StartHour, schedule.EndHour)
 		if !now.Before(start) && now.Before(end) {
 			windowCtx, cancel := context.WithDeadline(ctx, end)
-			if err := refreshWindowDocuments(windowCtx, idx, client, batchSize, start.Format("2006-01-02")); err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
-				log.Printf("Nightly Goodreads refresh failed: %v", err)
+			if err := refreshWindowDocuments(windowCtx, idx, client, batchSize, start.Format("2006-01-02"), schedule); err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+				log.Printf("Scheduled Goodreads refresh failed: %v", err)
 			}
 			cancel()
-			start, _ = refreshWindow(end, startHour, endHour)
+			start, _ = refreshWindow(end, schedule.StartHour, schedule.EndHour)
 		}
 		wait := time.Until(start)
 		if wait <= 0 {
@@ -102,19 +108,23 @@ func localHour(date time.Time, hour int) time.Time {
 	}
 }
 
-func refreshWindowDocuments(ctx context.Context, idx nightlyIndex, client nightlyClient, batchSize int, date string) error {
+func refreshWindowDocuments(ctx context.Context, idx scheduledRefreshIndex, client scheduledRefreshClient, batchSize int, date string, schedule RefreshSchedule) error {
 	progress, err := idx.ReviewRefreshProgress()
 	if err != nil {
 		return fmt.Errorf("reading review refresh progress: %w", err)
 	}
-	if progress.CompletedDate == date {
+	due, err := refreshDue(progress, date, schedule)
+	if err != nil {
+		return err
+	}
+	if !due {
 		return nil
 	}
-	log.Printf("Starting nightly Goodreads refresh from %q", progress.After)
+	log.Printf("Starting scheduled Goodreads refresh from %q", progress.After)
 	var attempted, failed int
 	defer func() {
 		if ctx.Err() != nil {
-			log.Printf("Nightly Goodreads refresh interrupted: %d attempted, %d failed", attempted, failed)
+			log.Printf("Scheduled Goodreads refresh interrupted: %d attempted, %d failed", attempted, failed)
 		}
 	}()
 	for {
@@ -131,7 +141,7 @@ func refreshWindowDocuments(ctx context.Context, idx nightlyIndex, client nightl
 			if err := idx.StoreReviewRefreshProgress(progress); err != nil {
 				return fmt.Errorf("saving review refresh completion: %w", err)
 			}
-			log.Printf("Nightly Goodreads refresh finished: %d attempted, %d failed", attempted, failed)
+			log.Printf("Scheduled Goodreads refresh finished: %d attempted, %d failed", attempted, failed)
 			return nil
 		}
 		for _, document := range documents {
@@ -148,7 +158,7 @@ func refreshWindowDocuments(ctx context.Context, idx nightlyIndex, client nightl
 			}
 			if err != nil {
 				failed++
-				log.Printf("Nightly Goodreads refresh for %s: %v", document.ID, err)
+				log.Printf("Scheduled Goodreads refresh for %s: %v", document.ID, err)
 			}
 			progress.After = document.ID
 			if err := idx.StoreReviewRefreshProgress(progress); err != nil {
@@ -158,7 +168,32 @@ func refreshWindowDocuments(ctx context.Context, idx nightlyIndex, client nightl
 	}
 }
 
-func refreshRating(ctx context.Context, idx nightlyIndex, client nightlyClient, document index.Document, original DocumentData) error {
+func refreshDue(progress index.ReviewRefreshProgress, date string, schedule RefreshSchedule) (bool, error) {
+	if schedule.Frequency < 1 {
+		return false, fmt.Errorf("refresh frequency must be positive")
+	}
+	if progress.CompletedDate == "" {
+		return true, nil
+	}
+	completed, err := time.Parse("2006-01-02", progress.CompletedDate)
+	if err != nil {
+		return false, fmt.Errorf("invalid review refresh completion date %q: %w", progress.CompletedDate, err)
+	}
+	window, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return false, fmt.Errorf("invalid review refresh window date %q: %w", date, err)
+	}
+	if progress.After != "" {
+		return true, nil
+	}
+	if !window.After(completed) {
+		return false, nil
+	}
+	days := (window.Unix() - completed.Unix()) / 86400
+	return days >= int64(schedule.Frequency), nil
+}
+
+func refreshRating(ctx context.Context, idx scheduledRefreshIndex, client scheduledRefreshClient, document index.Document, original DocumentData) error {
 	id, err := bookID(original.URL)
 	if err != nil {
 		return err

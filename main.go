@@ -149,8 +149,11 @@ func main() {
 	indexReady := make(chan struct{})
 	go startIndex(idx, input.BatchSize, input.LibPath, resolvedIndexWorkers, indexReady)
 	stopRefresh := func() {}
-	if input.ReviewSourceStart != nil {
-		stopRefresh = biblioreads.StartNightlyRefresh(indexReady, idx, biblioreadsClient, input.BatchSize, *input.ReviewSourceStart, *input.ReviewSourceEnd)
+	if input.ReviewSourceRefreshStart != nil {
+		stopRefresh = biblioreads.StartScheduledRefresh(indexReady, idx, biblioreadsClient, input.BatchSize, biblioreads.RefreshSchedule{
+			StartHour: *input.ReviewSourceRefreshStart, EndHour: *input.ReviewSourceRefreshEnd,
+			Frequency: input.ReviewSourceRefreshFrequency,
+		})
 	}
 	defer stopRefresh()
 

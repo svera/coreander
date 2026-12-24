@@ -15,9 +15,9 @@ import (
 	"github.com/svera/coreander/v5/internal/index"
 )
 
-type nightlyClientFunc func(context.Context, string) (BookResponse, error)
+type scheduledRefreshClientFunc func(context.Context, string) (BookResponse, error)
 
-func (f nightlyClientFunc) RefreshBook(ctx context.Context, id string) (BookResponse, error) {
+func (f scheduledRefreshClientFunc) RefreshBook(ctx context.Context, id string) (BookResponse, error) {
 	return f(ctx, id)
 }
 
@@ -69,14 +69,114 @@ func TestRefreshWindowLocalCalendar(t *testing.T) {
 	}
 }
 
-func TestNightlyRefreshResumesAndCompletesOnce(t *testing.T) {
+func TestRefreshDue(t *testing.T) {
+	for _, tt := range []struct {
+		name, completed, window string
+		frequency               int
+		after                   string
+		want                    bool
+		wantErr                 bool
+	}{
+		{name: "first pass", window: "2026-01-01", frequency: 7, want: true},
+		{name: "same window", completed: "2026-01-01", window: "2026-01-01", frequency: 1},
+		{name: "two days early", completed: "2026-01-01", window: "2026-01-02", frequency: 2},
+		{name: "two days due", completed: "2026-01-01", window: "2026-01-03", frequency: 2, want: true},
+		{name: "seven days early", completed: "2026-03-26", window: "2026-04-01", frequency: 7},
+		{name: "seven days due across DST", completed: "2026-03-26", window: "2026-04-02", frequency: 7, want: true},
+		{name: "fourteen days early", completed: "2026-01-01", window: "2026-01-14", frequency: 14},
+		{name: "fourteen days due", completed: "2026-01-01", window: "2026-01-15", frequency: 14, want: true},
+		{name: "leap day", completed: "2024-02-28", window: "2024-03-01", frequency: 2, want: true},
+		{name: "unfinished pass", completed: "2026-01-01", window: "2026-01-02", frequency: 7, after: "book", want: true},
+		{name: "invalid date", completed: "invalid", window: "2026-01-02", frequency: 7, wantErr: true},
+		{name: "invalid frequency", wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := refreshDue(index.ReviewRefreshProgress{CompletedDate: tt.completed, After: tt.after}, tt.window, RefreshSchedule{Frequency: tt.frequency})
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Fatalf("due = %v, error = %v; want %v, error %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestRefreshIntervalWaitsAfterCompletion(t *testing.T) {
+	idx := newTestIndexer(t, nil)
+	addRefreshDocument(t, idx, "a", "/book/show/1")
+	var calls int
+	client := scheduledRefreshClientFunc(func(context.Context, string) (BookResponse, error) {
+		calls++
+		return BookResponse{Rating: "4", ResourceID: "work", LegacyBookID: 1}, nil
+	})
+	schedule := RefreshSchedule{Frequency: 7}
+	for _, tt := range []struct {
+		date      string
+		wantCalls int
+	}{
+		{"2026-01-01", 1},
+		{"2026-01-01", 1},
+		{"2026-01-07", 1},
+		{"2026-01-08", 2},
+	} {
+		if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, tt.date, schedule); err != nil {
+			t.Fatal(err)
+		}
+		if calls != tt.wantCalls {
+			t.Fatalf("calls on %s = %d, want %d", tt.date, calls, tt.wantCalls)
+		}
+	}
+}
+
+func TestRefreshIntervalResumesBeforeNextInterval(t *testing.T) {
+	idx := newTestIndexer(t, nil)
+	addRefreshDocument(t, idx, "a", "/book/show/1")
+	addRefreshDocument(t, idx, "b", "/book/show/2")
+	if err := idx.StoreReviewRefreshProgress(index.ReviewRefreshProgress{CompletedDate: "2026-01-01"}); err != nil {
+		t.Fatal(err)
+	}
+	schedule := RefreshSchedule{Frequency: 7}
+	ctx, cancel := context.WithCancel(context.Background())
+	var calls []string
+	client := scheduledRefreshClientFunc(func(ctx context.Context, id string) (BookResponse, error) {
+		calls = append(calls, id)
+		if id == "2" {
+			cancel()
+			return BookResponse{}, ctx.Err()
+		}
+		return BookResponse{Rating: "4", ResourceID: "work", LegacyBookID: 1}, nil
+	})
+	if err := refreshWindowDocuments(ctx, idx.BleveIndexer, client, 1, "2026-01-08", schedule); !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted refresh = %v", err)
+	}
+	client = func(_ context.Context, id string) (BookResponse, error) {
+		calls = append(calls, id)
+		return BookResponse{Rating: "4", ResourceID: "work", LegacyBookID: 1}, nil
+	}
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, "2026-01-09", schedule); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(calls, []string{"1", "2", "2"}) {
+		t.Fatalf("resumed calls = %v", calls)
+	}
+	progress, err := idx.ReviewRefreshProgress()
+	if err != nil || progress.CompletedDate != "2026-01-09" || progress.After != "" {
+		t.Fatalf("completed progress = %+v, %v", progress, err)
+	}
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, "2026-01-15", schedule); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 3 {
+		t.Fatalf("refresh ran before seven days after completion: %v", calls)
+	}
+}
+
+func TestScheduledRefreshResumesAndCompletesOnce(t *testing.T) {
 	idx := newTestIndexer(t, nil)
 	addRefreshDocument(t, idx, "a", "/book/show/1")
 	addRefreshDocument(t, idx, "b", "")
 	addRefreshDocument(t, idx, "c", "/book/show/3")
 	ctx, cancel := context.WithCancel(context.Background())
 	var calls []string
-	client := nightlyClientFunc(func(ctx context.Context, id string) (BookResponse, error) {
+	client := scheduledRefreshClientFunc(func(ctx context.Context, id string) (BookResponse, error) {
 		calls = append(calls, id)
 		if id == "3" {
 			cancel()
@@ -84,7 +184,7 @@ func TestNightlyRefreshResumesAndCompletesOnce(t *testing.T) {
 		}
 		return BookResponse{Rating: "4.5", RatingCount: "20", ResourceID: "work", LegacyBookID: 1}, nil
 	})
-	if err := refreshWindowDocuments(ctx, idx.BleveIndexer, client, 1, "2026-01-01"); !errors.Is(err, context.Canceled) {
+	if err := refreshWindowDocuments(ctx, idx.BleveIndexer, client, 1, "2026-01-01", RefreshSchedule{Frequency: 1}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected cancellation, got %v", err)
 	}
 	progress, err := idx.ReviewRefreshProgress()
@@ -97,7 +197,7 @@ func TestNightlyRefreshResumesAndCompletesOnce(t *testing.T) {
 		calls = append(calls, id)
 		return BookResponse{Rating: "4.1", RatingCount: "21", ResourceID: "work", LegacyBookID: 1}, nil
 	}
-	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 2, "2026-01-02"); err != nil {
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 2, "2026-01-02", RefreshSchedule{Frequency: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(calls, []string{"3"}) {
@@ -107,14 +207,14 @@ func TestNightlyRefreshResumesAndCompletesOnce(t *testing.T) {
 	if err != nil || progress.After != "" || progress.CompletedDate != "2026-01-02" {
 		t.Fatalf("completed progress = %+v, %v", progress, err)
 	}
-	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 2, "2026-01-02"); err != nil {
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 2, "2026-01-02", RefreshSchedule{Frequency: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != 1 {
 		t.Fatalf("completed window ran twice: %v", calls)
 	}
 	calls = nil
-	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 2, "2026-01-03"); err != nil {
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 2, "2026-01-03", RefreshSchedule{Frequency: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(calls, []string{"1", "2", "3"}) {
@@ -122,13 +222,13 @@ func TestNightlyRefreshResumesAndCompletesOnce(t *testing.T) {
 	}
 }
 
-func TestNightlyRefreshPreservesRatingsAndCorrections(t *testing.T) {
+func TestScheduledRefreshPreservesRatingsAndCorrections(t *testing.T) {
 	for _, mode := range []string{"error", "zero", "invalid", "incomplete", "corrected", "newer-score"} {
 		t.Run(mode, func(t *testing.T) {
 			idx := newTestIndexer(t, nil)
 			doc := addRefreshDocument(t, idx, "a", "/book/show/1")
 			data := mustData(t, doc)
-			client := nightlyClientFunc(func(context.Context, string) (BookResponse, error) {
+			client := scheduledRefreshClientFunc(func(context.Context, string) (BookResponse, error) {
 				switch mode {
 				case "error":
 					return BookResponse{}, errors.New("unavailable")
@@ -177,20 +277,20 @@ func TestNightlyRefreshPreservesRatingsAndCorrections(t *testing.T) {
 	}
 }
 
-func TestNightlyRefreshFailureDoesNotStarveOtherBooks(t *testing.T) {
+func TestScheduledRefreshFailureDoesNotStarveOtherBooks(t *testing.T) {
 	idx := newTestIndexer(t, nil)
 	addRefreshDocument(t, idx, "a", "/book/show/1")
 	addRefreshDocument(t, idx, "b", "/book/show/2")
 	var calls []string
 	fail := true
-	client := nightlyClientFunc(func(_ context.Context, id string) (BookResponse, error) {
+	client := scheduledRefreshClientFunc(func(_ context.Context, id string) (BookResponse, error) {
 		calls = append(calls, id)
 		if id == "1" && fail {
 			return BookResponse{}, errors.New("unavailable")
 		}
 		return BookResponse{Rating: "4", RatingCount: "20", ResourceID: "work", LegacyBookID: 1}, nil
 	})
-	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, "2026-01-01"); err != nil {
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, "2026-01-01", RefreshSchedule{Frequency: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(calls, []string{"1", "2"}) {
@@ -202,7 +302,7 @@ func TestNightlyRefreshFailureDoesNotStarveOtherBooks(t *testing.T) {
 	}
 	fail = false
 	calls = nil
-	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, "2026-01-02"); err != nil {
+	if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, "2026-01-02", RefreshSchedule{Frequency: 1}); err != nil {
 		t.Fatal(err)
 	}
 	doc, err = idx.DocumentByID("a")
@@ -214,11 +314,11 @@ func TestNightlyRefreshFailureDoesNotStarveOtherBooks(t *testing.T) {
 	}
 }
 
-func TestNightlyRefreshDoesNotWriteAfterCancellation(t *testing.T) {
+func TestScheduledRefreshDoesNotWriteAfterCancellation(t *testing.T) {
 	idx := newTestIndexer(t, nil)
 	doc := addRefreshDocument(t, idx, "a", "/book/show/1")
 	ctx, cancel := context.WithCancel(context.Background())
-	client := nightlyClientFunc(func(context.Context, string) (BookResponse, error) {
+	client := scheduledRefreshClientFunc(func(context.Context, string) (BookResponse, error) {
 		cancel()
 		return BookResponse{Rating: "4", RatingCount: "20", ResourceID: "work", LegacyBookID: 1}, nil
 	})
@@ -231,8 +331,8 @@ func TestNightlyRefreshDoesNotWriteAfterCancellation(t *testing.T) {
 	}
 }
 
-func TestNightlyRefreshCanceledBeforeIndexReady(t *testing.T) {
-	stop := StartNightlyRefresh(make(chan struct{}), nil, nil, 1, 2, 6)
+func TestScheduledRefreshCanceledBeforeIndexReady(t *testing.T) {
+	stop := StartScheduledRefresh(make(chan struct{}), nil, nil, 1, RefreshSchedule{StartHour: 2, EndHour: 6, Frequency: 1})
 	done := make(chan struct{})
 	go func() {
 		stop()
@@ -245,7 +345,7 @@ func TestNightlyRefreshCanceledBeforeIndexReady(t *testing.T) {
 	}
 }
 
-func TestNightlyRefreshWaitsForWindow(t *testing.T) {
+func TestScheduledRefreshWaitsForWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		now := time.Now()
 		start, end := refreshWindow(now, 2, 6)
@@ -253,11 +353,11 @@ func TestNightlyRefreshWaitsForWindow(t *testing.T) {
 			start, _ = refreshWindow(end, 2, 6)
 		}
 		time.Sleep(time.Until(start) - time.Minute)
-		idx := &emptyNightlyIndex{}
+		idx := &emptyScheduledRefreshIndex{}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() {
-			runNightly(ctx, idx, nil, 1, 2, 6)
+			runScheduledRefresh(ctx, idx, nil, 1, RefreshSchedule{StartHour: 2, EndHour: 6, Frequency: 1})
 			close(done)
 		}()
 		synctest.Wait()
@@ -274,17 +374,51 @@ func TestNightlyRefreshWaitsForWindow(t *testing.T) {
 	})
 }
 
-func TestNightlyRefreshCrossMidnightRestart(t *testing.T) {
+func TestScheduledRefreshRunsWeekly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
+		start, end := refreshWindow(now, 2, 6)
+		if !now.Before(start) {
+			start, _ = refreshWindow(end, 2, 6)
+		}
+		time.Sleep(time.Until(start))
+		idx := &emptyScheduledRefreshIndex{}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			runScheduledRefresh(ctx, idx, nil, 1, RefreshSchedule{StartHour: 2, EndHour: 6, Frequency: 7})
+			close(done)
+		}()
+		synctest.Wait()
+		if idx.searches.Load() != 1 {
+			t.Fatalf("initial searches = %d", idx.searches.Load())
+		}
+		time.Sleep(6 * 24 * time.Hour)
+		synctest.Wait()
+		if idx.searches.Load() != 1 {
+			t.Fatalf("searches before a week = %d", idx.searches.Load())
+		}
+		time.Sleep(24 * time.Hour)
+		synctest.Wait()
+		if idx.searches.Load() != 2 {
+			t.Fatalf("searches after a week = %d", idx.searches.Load())
+		}
+		cancel()
+		<-done
+	})
+}
+
+func TestScheduledRefreshCrossMidnightRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		now := time.Now()
 		tomorrow := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
 		time.Sleep(time.Until(tomorrow) - time.Minute)
-		idx := &emptyNightlyIndex{}
+		idx := &emptyScheduledRefreshIndex{}
 		start := func() (context.CancelFunc, <-chan struct{}) {
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan struct{})
 			go func() {
-				runNightly(ctx, idx, nil, 1, 22, 6)
+				runScheduledRefresh(ctx, idx, nil, 1, RefreshSchedule{StartHour: 22, EndHour: 6, Frequency: 1})
 				close(done)
 			}()
 			synctest.Wait()
@@ -328,33 +462,33 @@ func TestRefreshWindowRepeatedHour(t *testing.T) {
 	}
 }
 
-type emptyNightlyIndex struct {
+type emptyScheduledRefreshIndex struct {
 	progress index.ReviewRefreshProgress
 	searches atomic.Int32
 }
 
-func (i *emptyNightlyIndex) ReviewRefreshProgress() (index.ReviewRefreshProgress, error) {
+func (i *emptyScheduledRefreshIndex) ReviewRefreshProgress() (index.ReviewRefreshProgress, error) {
 	return i.progress, nil
 }
 
-func (i *emptyNightlyIndex) StoreReviewRefreshProgress(progress index.ReviewRefreshProgress) error {
+func (i *emptyScheduledRefreshIndex) StoreReviewRefreshProgress(progress index.ReviewRefreshProgress) error {
 	i.progress = progress
 	return nil
 }
 
-func (i *emptyNightlyIndex) ReviewRefreshDocuments(string, int) ([]index.Document, error) {
+func (i *emptyScheduledRefreshIndex) ReviewRefreshDocuments(string, int) ([]index.Document, error) {
 	i.searches.Add(1)
 	return nil, nil
 }
 
-func (*emptyNightlyIndex) UpdateDocument(string, func(*index.DocumentUpdate) (bool, error)) error {
+func (*emptyScheduledRefreshIndex) UpdateDocument(string, func(*index.DocumentUpdate) (bool, error)) error {
 	panic("unexpected update")
 }
 
-func TestNightlyRefreshPreventsOlderOnDemandWrite(t *testing.T) {
+func TestScheduledRefreshPreventsOlderOnDemandWrite(t *testing.T) {
 	idx := newTestIndexer(t, nil)
 	doc := addRefreshDocument(t, idx, "a", "/book/show/1")
-	client := nightlyClientFunc(func(context.Context, string) (BookResponse, error) {
+	client := scheduledRefreshClientFunc(func(context.Context, string) (BookResponse, error) {
 		return BookResponse{Rating: "4.5", RatingCount: "20", ResourceID: "work", LegacyBookID: 1}, nil
 	})
 	if err := refreshRating(context.Background(), idx.BleveIndexer, client, doc, mustData(t, doc)); err != nil {
