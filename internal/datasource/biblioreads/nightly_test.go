@@ -40,21 +40,28 @@ func TestRefreshWindowLocalCalendar(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
-		now, start, end string
+		startHour, endHour int
+		now, start, end    string
 	}{
-		{"2026-03-28 01:59", "2026-03-28 02:00", "2026-03-28 06:00"},
-		{"2026-03-28 02:00", "2026-03-28 02:00", "2026-03-28 06:00"},
-		{"2026-03-28 06:00", "2026-03-29 03:00", "2026-03-29 06:00"},
-		{"2026-03-29 03:30", "2026-03-29 03:00", "2026-03-29 06:00"},
-		{"2026-10-25 05:59", "2026-10-25 02:00", "2026-10-25 06:00"},
-		{"2026-10-25 06:00", "2026-10-26 02:00", "2026-10-26 06:00"},
+		{2, 6, "2026-03-28 01:59", "2026-03-28 02:00", "2026-03-28 06:00"},
+		{2, 6, "2026-03-28 02:00", "2026-03-28 02:00", "2026-03-28 06:00"},
+		{2, 6, "2026-03-28 06:00", "2026-03-29 03:00", "2026-03-29 06:00"},
+		{2, 6, "2026-03-29 03:30", "2026-03-29 03:00", "2026-03-29 06:00"},
+		{2, 6, "2026-10-25 05:59", "2026-10-25 02:00", "2026-10-25 06:00"},
+		{2, 6, "2026-10-25 06:00", "2026-10-26 02:00", "2026-10-26 06:00"},
+		{22, 6, "2026-03-28 21:59", "2026-03-28 22:00", "2026-03-29 06:00"},
+		{22, 6, "2026-03-29 00:01", "2026-03-28 22:00", "2026-03-29 06:00"},
+		{22, 6, "2026-03-29 06:00", "2026-03-29 22:00", "2026-03-30 06:00"},
+		{0, 1, "2026-03-28 00:00", "2026-03-28 00:00", "2026-03-28 01:00"},
+		{23, 0, "2026-03-28 23:59", "2026-03-28 23:00", "2026-03-29 00:00"},
+		{1, 2, "2026-03-29 01:30", "2026-03-29 01:00", "2026-03-29 03:00"},
 	} {
 		t.Run(tt.now, func(t *testing.T) {
 			now, err := time.ParseInLocation("2006-01-02 15:04", tt.now, loc)
 			if err != nil {
 				t.Fatal(err)
 			}
-			start, end := refreshWindow(now)
+			start, end := refreshWindow(now, tt.startHour, tt.endHour)
 			if start.Format("2006-01-02 15:04") != tt.start || end.Format("2006-01-02 15:04") != tt.end {
 				t.Fatalf("window = %v to %v, want %s to %s", start, end, tt.start, tt.end)
 			}
@@ -225,7 +232,7 @@ func TestNightlyRefreshDoesNotWriteAfterCancellation(t *testing.T) {
 }
 
 func TestNightlyRefreshCanceledBeforeIndexReady(t *testing.T) {
-	stop := StartNightlyRefresh(make(chan struct{}), nil, nil, 1)
+	stop := StartNightlyRefresh(make(chan struct{}), nil, nil, 1, 2, 6)
 	done := make(chan struct{})
 	go func() {
 		stop()
@@ -241,16 +248,16 @@ func TestNightlyRefreshCanceledBeforeIndexReady(t *testing.T) {
 func TestNightlyRefreshWaitsForWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		now := time.Now()
-		start, end := refreshWindow(now)
+		start, end := refreshWindow(now, 2, 6)
 		if !now.Before(start) {
-			start, _ = refreshWindow(end.Add(time.Second))
+			start, _ = refreshWindow(end, 2, 6)
 		}
 		time.Sleep(time.Until(start) - time.Minute)
 		idx := &emptyNightlyIndex{}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() {
-			runNightly(ctx, idx, nil, 1)
+			runNightly(ctx, idx, nil, 1, 2, 6)
 			close(done)
 		}()
 		synctest.Wait()
@@ -265,6 +272,60 @@ func TestNightlyRefreshWaitsForWindow(t *testing.T) {
 		cancel()
 		<-done
 	})
+}
+
+func TestNightlyRefreshCrossMidnightRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
+		tomorrow := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+		time.Sleep(time.Until(tomorrow) - time.Minute)
+		idx := &emptyNightlyIndex{}
+		start := func() (context.CancelFunc, <-chan struct{}) {
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() {
+				runNightly(ctx, idx, nil, 1, 22, 6)
+				close(done)
+			}()
+			synctest.Wait()
+			return cancel, done
+		}
+		cancel, done := start()
+		if idx.searches.Load() != 1 {
+			t.Fatalf("initial searches = %d", idx.searches.Load())
+		}
+		cancel()
+		<-done
+		time.Sleep(2 * time.Minute)
+		cancel, done = start()
+		if idx.searches.Load() != 1 {
+			t.Fatalf("restarted the same cross-midnight window: %d", idx.searches.Load())
+		}
+		time.Sleep(22 * time.Hour)
+		synctest.Wait()
+		if idx.searches.Load() != 2 {
+			t.Fatalf("next window searches = %d", idx.searches.Load())
+		}
+		cancel()
+		<-done
+	})
+}
+
+func TestRefreshWindowRepeatedHour(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Madrid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, instant := range []string{"2026-10-25T02:30:00+02:00", "2026-10-25T02:30:00+01:00"} {
+		now, err := time.Parse(time.RFC3339, instant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start, end := refreshWindow(now.In(loc), 2, 3)
+		if start.Format(time.RFC3339) != "2026-10-25T02:00:00+02:00" || end.Format(time.RFC3339) != "2026-10-25T03:00:00+01:00" {
+			t.Fatalf("window for %s = %s to %s", instant, start.Format(time.RFC3339), end.Format(time.RFC3339))
+		}
+	}
 }
 
 type emptyNightlyIndex struct {

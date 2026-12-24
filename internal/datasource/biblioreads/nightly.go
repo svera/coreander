@@ -24,7 +24,7 @@ type nightlyClient interface {
 
 // StartNightlyRefresh starts one worker after initial library indexing finishes.
 // The returned function cancels the worker and waits for it to stop.
-func StartNightlyRefresh(ready <-chan struct{}, idx *index.BleveIndexer, client *Client, batchSize int) func() {
+func StartNightlyRefresh(ready <-chan struct{}, idx *index.BleveIndexer, client *Client, batchSize, startHour, endHour int) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -33,7 +33,7 @@ func StartNightlyRefresh(ready <-chan struct{}, idx *index.BleveIndexer, client 
 			return
 		case <-ready:
 		}
-		runNightly(ctx, idx, client, batchSize)
+		runNightly(ctx, idx, client, batchSize, startHour, endHour)
 	})
 	return func() {
 		cancel()
@@ -41,17 +41,17 @@ func StartNightlyRefresh(ready <-chan struct{}, idx *index.BleveIndexer, client 
 	}
 }
 
-func runNightly(ctx context.Context, idx nightlyIndex, client nightlyClient, batchSize int) {
+func runNightly(ctx context.Context, idx nightlyIndex, client nightlyClient, batchSize, startHour, endHour int) {
 	for ctx.Err() == nil {
 		now := time.Now()
-		start, end := refreshWindow(now)
-		if now.Hour() >= 2 && now.Hour() < 6 && now.Before(end) {
+		start, end := refreshWindow(now, startHour, endHour)
+		if !now.Before(start) && now.Before(end) {
 			windowCtx, cancel := context.WithDeadline(ctx, end)
-			if err := refreshWindowDocuments(windowCtx, idx, client, batchSize, now.Format("2006-01-02")); err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+			if err := refreshWindowDocuments(windowCtx, idx, client, batchSize, start.Format("2006-01-02")); err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
 				log.Printf("Nightly Goodreads refresh failed: %v", err)
 			}
 			cancel()
-			start, _ = refreshWindow(end.Add(time.Second))
+			start, _ = refreshWindow(end, startHour, endHour)
 		}
 		wait := time.Until(start)
 		if wait <= 0 {
@@ -68,21 +68,38 @@ func runNightly(ctx context.Context, idx nightlyIndex, client nightlyClient, bat
 }
 
 // refreshWindow returns the current or next local calendar window.
-func refreshWindow(now time.Time) (time.Time, time.Time) {
+func refreshWindow(now time.Time, startHour, endHour int) (time.Time, time.Time) {
 	year, month, day := now.Date()
-	loc := now.Location()
-	end := time.Date(year, month, day, 6, 0, 0, 0, loc)
-	if !now.Before(end) {
-		tomorrow := time.Date(year, month, day+1, 12, 0, 0, 0, loc)
-		year, month, day = tomorrow.Date()
-		end = time.Date(year, month, day, 6, 0, 0, 0, loc)
+	today := time.Date(year, month, day, 12, 0, 0, 0, now.Location())
+	for offset := -1; ; offset++ {
+		date := today.AddDate(0, 0, offset)
+		start := localHour(date, startHour)
+		endDate := date
+		if endHour < startHour {
+			endDate = date.AddDate(0, 0, 1)
+		}
+		end := localHour(endDate, endHour)
+		if now.Before(end) {
+			return start, end
+		}
 	}
-	start := time.Date(year, month, day, 2, 0, 0, 0, loc)
-	// Some locations skip 02:00 when daylight saving time begins.
-	if start.Hour() < 2 {
-		start = time.Date(year, month, day, 3, 0, 0, 0, loc)
+}
+
+// localHour chooses the first occurrence of a repeated hour, or the first
+// valid local time after a skipped hour during a clock change.
+func localHour(date time.Time, hour int) time.Time {
+	year, month, day := date.Date()
+	current := time.Date(year, month, day-1, 12, 0, 0, 0, date.Location())
+	for {
+		y, m, d := current.Date()
+		if y == year && m == month && d == day && current.Hour() >= hour {
+			return current
+		}
+		if y > year || (y == year && (m > month || (m == month && d > day))) {
+			return current
+		}
+		current = current.Add(time.Minute)
 	}
-	return start, end
 }
 
 func refreshWindowDocuments(ctx context.Context, idx nightlyIndex, client nightlyClient, batchSize int, date string) error {
