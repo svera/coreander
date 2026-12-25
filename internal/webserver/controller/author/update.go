@@ -13,6 +13,15 @@ import (
 
 func (a *Controller) Update(c fiber.Ctx) error {
 	authorSlug := c.Params("slug")
+	source := c.Query("source")
+	if source != "" && (a.dataSource == nil || source != a.dataSource.ReferenceKey()) {
+		for _, provider := range a.profileLinkProviders {
+			if source == provider.ReferenceKey() {
+				return a.updateProfileLink(c, provider)
+			}
+		}
+		return fiber.ErrBadRequest
+	}
 	supportedLanguages := c.Locals("SupportedLanguages").([]string)
 	lang := c.Locals("Lang").(string)
 	session, _ := c.Locals("Session").(model.Session)
@@ -90,7 +99,7 @@ func (a *Controller) Update(c fiber.Ctx) error {
 		"ImageVersion":              a.getImageVersion(author.Slug),
 		"Lang":                      lang,
 		"Session":                   session,
-		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", ""),
+		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", "", ""),
 	}
 	a.addBioVars(templateVars, template, author, lang)
 
@@ -99,4 +108,38 @@ func (a *Controller) Update(c fiber.Ctx) error {
 		return fiber.ErrInternalServerError
 	}
 	return nil
+}
+
+func (a *Controller) updateProfileLink(c fiber.Ctx, provider ProfileLinkProvider) error {
+	authorSlug := c.Params("slug")
+	if authorSlug == "" {
+		return fiber.ErrBadRequest
+	}
+
+	id, err := provider.NormalizeAuthorID(c.FormValue("sourceID"))
+	if err != nil {
+		log.Printf("Invalid %s profile for %s: %s", provider.ProfileServiceName(), authorSlug, err)
+		return a.renderInvalidProfileUpdate(c, "sourceID")
+	}
+
+	lang := c.Locals("Lang").(string)
+	author, err := a.idx.Author(authorSlug, lang)
+	if err != nil {
+		log.Println(err)
+		return fiber.ErrInternalServerError
+	}
+	if author.Slug == "" {
+		return fiber.ErrNotFound
+	}
+	if err := a.idx.UpdateAuthorDataSourceReference(authorSlug, provider.ReferenceKey(), id); err != nil {
+		log.Println(err)
+		return fiber.ErrInternalServerError
+	}
+
+	author, err = a.idx.Author(authorSlug, lang)
+	if err != nil {
+		log.Println(err)
+		return fiber.ErrInternalServerError
+	}
+	return a.renderAuthorSummary(c, author, lang, "")
 }

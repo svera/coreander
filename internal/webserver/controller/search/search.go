@@ -4,6 +4,7 @@ import (
 	"log"
 
 	"github.com/gofiber/fiber/v3"
+	datasourcemodel "github.com/svera/coreander/v5/internal/datasource/model"
 	"github.com/svera/coreander/v5/internal/index"
 	"github.com/svera/coreander/v5/internal/result"
 	"github.com/svera/coreander/v5/internal/webserver/model"
@@ -137,6 +138,12 @@ func (s *Controller) renderAuthorSearch(c fiber.Ctx, session model.Session, page
 	templateVars["SearchQuery"] = keywords
 	templateVars["SelectedGender"] = c.Query("gender")
 	templateVars["Results"] = authorResults
+	authorDataSourceLinks := make(map[string][]datasourcemodel.DataSourceLink, len(authorResults.Hits()))
+	lang := c.Locals("Lang").(string)
+	for _, author := range authorResults.Hits() {
+		authorDataSourceLinks[author.Slug] = model.DataSourceLinks(author, lang, s.dataSourceLinkProviders...)
+	}
+	templateVars["AuthorDataSourceLinks"] = authorDataSourceLinks
 	templateVars["Paginator"] = view.Pagination(model.MaxPagesNavigator, authorResults, c.Queries())
 	templateVars["Title"] = "Search authors"
 	templateVars["AdditionalSortOptions"] = authorSortOptions()

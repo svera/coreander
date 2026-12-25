@@ -32,6 +32,28 @@ type alternativeAuthorSource struct {
 	retrievedCutoff date.Date
 }
 
+type testProfileLinkProvider struct{}
+
+func (testProfileLinkProvider) ProfileServiceName() string { return "Example profiles" }
+func (testProfileLinkProvider) ReferenceKey() string       { return "example-profile" }
+func (testProfileLinkProvider) ProfileValue(author index.Author) string {
+	if id := author.DataSourceReferences["example-profile"]; id != "" {
+		return "https://profiles.example/authors/" + id
+	}
+	return ""
+}
+func (testProfileLinkProvider) NormalizeAuthorID(value string) (string, error) {
+	const prefix = "https://profiles.example/authors/"
+	id, ok := strings.CutPrefix(strings.TrimSpace(value), prefix)
+	if !ok || id == "" || strings.Contains(id, "/") {
+		if strings.TrimSpace(value) == "" {
+			return "", nil
+		}
+		return "", errors.New("invalid profile")
+	}
+	return id, nil
+}
+
 type publicationAwareAuthorSource struct {
 	alternativeAuthorSource
 	cutoff date.Date
@@ -169,10 +191,11 @@ func TestUpdateUsesDataSourceProfileParser(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if page.Find(`input[name="sourceID"]`).Length() != 1 {
+			metadataInput := page.Find(`input[name="sourceID"][aria-label="Example catalog profile"]`)
+			if metadataInput.Length() != 1 || page.Find(`input[name="sourceID"]`).Length() != 2 {
 				t.Fatal("updated author summary must include the correction form")
 			}
-			if value := page.Find(`input[name="sourceID"]`).AttrOr("value", ""); value != "https://example.org/authors/alice" {
+			if value := metadataInput.AttrOr("value", ""); value != "https://example.org/authors/alice" {
 				t.Fatalf("expected the provider profile URL in the form, got %q", value)
 			}
 			if description := strings.TrimSpace(page.Find("p.capitalize.lead").Text()); description != "Updated author metadata" {
@@ -493,7 +516,7 @@ func TestDocumentAuthorProfileUsesMetadataSource(t *testing.T) {
 		}
 		if path == "/documents/unlinked" {
 			form := page.Find(`#update-author-form-jane-doe`)
-			input := form.Find(`form[hx-put="/authors/jane-doe?style=clear"] input[name="sourceID"]`)
+			input := form.Find(`form[hx-put="/authors/jane-doe?source=wikidata&style=clear"] input[name="sourceID"]`)
 			if input.Length() != 1 || form.Find(`input[name="sourceID"]`).Length() != 1 ||
 				input.AttrOr("value", "") != "https://www.wikidata.org/wiki/Q1234" ||
 				input.AttrOr("aria-label", "") != "Wikidata profile" {
@@ -541,6 +564,93 @@ func TestAlternativeDataSourceLinks(t *testing.T) {
 		if page.Find(`a[href="https://www.goodreads.com/book/show/12207444-la-reina-dragon"]`).Length() != wantLinks {
 			t.Fatalf("%s: BiblioReads must retain its Goodreads document URL regardless of the author link provider", path)
 		}
+	}
+}
+
+func TestAuthorProfileLinkEditing(t *testing.T) {
+	db := infrastructure.Connect(":memory:", 250)
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	provider := testProfileLinkProvider{}
+	cfg := defaultTestConfig()
+	cfg.AuthorProfileLinkProviders = []authorcontroller.ProfileLinkProvider{provider}
+	app, idx := bootstrapAppWithIndexer(db, &infrastructure.NoEmail{}, loadDirInMemoryFs("testdata/library"), cfg)
+	t.Cleanup(func() {
+		_ = app.Shutdown()
+		_ = idx.Close()
+	})
+	author := index.Author{
+		Slug: "john-doe", Name: "John Doe", RetrievedOn: time.Now().UTC(),
+		DataSourceReferences: map[string]string{
+			"wikidata":        "Q1234",
+			"example-profile": "old-profile",
+			"website":         "https://example.com",
+		},
+	}
+	if err := idx.IndexAuthor(author); err != nil {
+		t.Fatal(err)
+	}
+	if err := idx.StoreAuthorBio(author.Slug, index.AuthorBio{
+		Source: "existing", Language: "en", Text: map[string]string{"en": "Existing bio"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	admin, err := login(app, "admin@example.com", "admin", t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := getPageWithCookie(t, app, admin, "/authors/john-doe/summary")
+	form := page.Find(`#update-author-form-john-doe form[hx-put="/authors/john-doe?source=example-profile"]`)
+	if form.Find(`input[name="sourceID"][aria-label="Example profiles profile"]`).AttrOr("value", "") != "https://profiles.example/authors/old-profile" {
+		t.Fatal("the admin author panel must prefill the configured profile provider")
+	}
+
+	response, err := putRequest(url.Values{"sourceID": {"https://invalid.example/authors/new-profile"}}, admin, app, "/authors/john-doe?source=example-profile", t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = parseHTMLResponse(t, response)
+	if response.StatusCode != http.StatusBadRequest ||
+		page.Find(`#update-author-form-john-doe.show input[aria-label="Example profiles profile"][aria-invalid="true"]`).Length() != 1 ||
+		page.Find(`#update-author-form-john-doe.show input[aria-label="Wikidata profile"][aria-invalid="true"]`).Length() != 0 {
+		t.Fatal("invalid provider profiles must reopen the panel and mark only the matching input")
+	}
+
+	response, err = putRequest(url.Values{"sourceID": {"https://profiles.example/authors/new-profile"}}, admin, app, "/authors/john-doe?source=example-profile", t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = parseHTMLResponse(t, response)
+	stored, err := idx.Author("john-doe", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK ||
+		stored.DataSourceReferences["example-profile"] != "new-profile" ||
+		stored.DataSourceReferences["wikidata"] != "Q1234" ||
+		stored.DataSourceReferences["website"] != "https://example.com" ||
+		stored.Bio.Source != "existing" || stored.Bio.Text["en"] != "Existing bio" ||
+		page.Find(`input[aria-label="Example profiles profile"]`).AttrOr("value", "") != "https://profiles.example/authors/new-profile" {
+		t.Fatal("updating a profile link must preserve other references and biography data")
+	}
+
+	response, err = putRequest(url.Values{"sourceID": {"  "}}, admin, app, "/authors/john-doe?source=example-profile", t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	stored, err = idx.Author("john-doe", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || stored.DataSourceReferences["example-profile"] != "" ||
+		stored.DataSourceReferences["wikidata"] != "Q1234" || stored.Bio.Source != "existing" {
+		t.Fatal("clearing a profile link must leave unrelated references and biography data intact")
 	}
 }
 

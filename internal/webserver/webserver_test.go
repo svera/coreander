@@ -68,7 +68,7 @@ func bootstrapAppWithIndexer(db *gorm.DB, sender webserver.Sender, appFs afero.F
 
 func bootstrapAppWithAuthorSource(db *gorm.DB, sender webserver.Sender, appFs afero.Fs, webserverConfig webserver.Config, dataSource interface {
 	authorcontroller.DataSource
-	authorcontroller.DataSourceLinkProvider
+	model.DataSourceLinkProvider
 }, metadataReaders ...map[string]metadata.Reader) (*fiber.App, *index.BleveIndexer) {
 	readers := testMetadataReaders()
 	if len(metadataReaders) > 0 {

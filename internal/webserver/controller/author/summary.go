@@ -51,7 +51,7 @@ func (a *Controller) Summary(c fiber.Ctx) error {
 			"AuthorDataSourceReference": AuthorDataSourceReference(author, a.dataSource),
 			"DataSourceLinks":           a.authorDataSourceLinks(author, lang),
 			"ImageVersion":              imageVersion,
-			"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", ""),
+			"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", "", ""),
 		}
 		a.addBioVars(templateVars, template, author, lang)
 
@@ -86,7 +86,7 @@ func (a *Controller) Summary(c fiber.Ctx) error {
 		"AuthorDataSourceReference": AuthorDataSourceReference(author, a.dataSource),
 		"DataSourceLinks":           a.authorDataSourceLinks(author, lang),
 		"ImageVersion":              imageVersion,
-		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", ""),
+		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", "", ""),
 	}
 	a.addBioVars(templateVars, template, author, lang)
 

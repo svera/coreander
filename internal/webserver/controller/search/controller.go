@@ -40,19 +40,21 @@ type Config struct {
 }
 
 type Controller struct {
-	hlRepository      highlightsRepository
-	readingRepository readingRepository
-	idx               IdxReader
-	sender            Sender
-	config            Config
+	hlRepository            highlightsRepository
+	readingRepository       readingRepository
+	idx                     IdxReader
+	sender                  Sender
+	config                  Config
+	dataSourceLinkProviders []model.DataSourceLinkProvider
 }
 
-func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config) *Controller {
+func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config, dataSourceLinkProviders ...model.DataSourceLinkProvider) *Controller {
 	return &Controller{
-		hlRepository:      hlRepository,
-		readingRepository: readingRepository,
-		idx:               idx,
-		sender:            sender,
-		config:            cfg,
+		hlRepository:            hlRepository,
+		readingRepository:       readingRepository,
+		idx:                     idx,
+		sender:                  sender,
+		config:                  cfg,
+		dataSourceLinkProviders: dataSourceLinkProviders,
 	}
 }

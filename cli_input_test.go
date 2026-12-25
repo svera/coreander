@@ -104,6 +104,112 @@ func TestReviewSourceCacheTTLRejectsNegative(t *testing.T) {
 	}
 }
 
+func TestReviewSourceRefreshWindow(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		args       []string
+		start, end int
+		enabled    bool
+		wantErr    bool
+	}{
+		{name: "disabled"},
+		{name: "requires instances", args: []string{"--review-source-refresh-start=2", "--review-source-refresh-end=6"}, wantErr: true},
+		{name: "missing end", args: []string{"--review-source-refresh-start=2"}, wantErr: true},
+		{name: "missing start", args: []string{"--review-source-refresh-end=6"}, wantErr: true},
+		{name: "equal hours", args: []string{"--review-source-refresh-start=2", "--review-source-refresh-end=2", "--review-source-instances=https://br.example.org"}, wantErr: true},
+		{name: "negative", args: []string{"--review-source-refresh-start=-1", "--review-source-refresh-end=2", "--review-source-instances=https://br.example.org"}, wantErr: true},
+		{name: "too large", args: []string{"--review-source-refresh-start=2", "--review-source-refresh-end=24", "--review-source-instances=https://br.example.org"}, wantErr: true},
+		{name: "malformed", args: []string{"--review-source-refresh-start=noon", "--review-source-refresh-end=2", "--review-source-instances=https://br.example.org"}, wantErr: true},
+		{name: "enabled midnight", args: []string{"--review-source-refresh-start=0", "--review-source-refresh-end=6", "--review-source-instances=https://br.example.org"}, enabled: true, end: 6},
+		{name: "cross midnight", args: []string{"--review-source-refresh-start=22", "--review-source-refresh-end=0", "--review-source-instances=https://br.example.org"}, enabled: true, start: 22},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var input CLIInput
+			parser := newCLIParser(t, &input)
+			_, err := parser.Parse(append(tt.args, t.TempDir()))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parse error = %v", err)
+			}
+			if !tt.wantErr && ((input.ReviewSourceRefreshStart != nil) != tt.enabled ||
+				(tt.enabled && (*input.ReviewSourceRefreshStart != tt.start || *input.ReviewSourceRefreshEnd != tt.end))) {
+				t.Fatalf("hours = %v to %v", input.ReviewSourceRefreshStart, input.ReviewSourceRefreshEnd)
+			}
+		})
+	}
+}
+
+func TestReviewSourceRefreshWindowEnvironment(t *testing.T) {
+	t.Setenv("REVIEW_SOURCE_REFRESH_START", "0")
+	t.Setenv("REVIEW_SOURCE_REFRESH_END", "6")
+	t.Setenv("REVIEW_SOURCE_INSTANCES", "https://br.example.org")
+	var input CLIInput
+	parser := newCLIParser(t, &input)
+	if _, err := parser.Parse([]string{t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if input.ReviewSourceRefreshStart == nil || *input.ReviewSourceRefreshStart != 0 || input.ReviewSourceRefreshEnd == nil || *input.ReviewSourceRefreshEnd != 6 {
+		t.Fatal("refresh hours were not set from the environment")
+	}
+	var overridden CLIInput
+	parser = newCLIParser(t, &overridden)
+	if _, err := parser.Parse([]string{"--review-source-refresh-start=22", "--review-source-refresh-end=1", t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if *overridden.ReviewSourceRefreshStart != 22 || *overridden.ReviewSourceRefreshEnd != 1 {
+		t.Fatal("flags did not override environment hours")
+	}
+}
+
+func TestReviewSourceRefreshInterval(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		args      []string
+		frequency int
+		wantErr   bool
+	}{
+		{name: "default", frequency: 7},
+		{name: "custom", args: []string{"--review-source-refresh-frequency=3"}, frequency: 3},
+		{name: "zero frequency", args: []string{"--review-source-refresh-frequency=0"}, wantErr: true},
+		{name: "negative frequency", args: []string{"--review-source-refresh-frequency=-1"}, wantErr: true},
+		{name: "noninteger frequency", args: []string{"--review-source-refresh-frequency=1.5"}, wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("REVIEW_SOURCE_REFRESH_FREQUENCY", "")
+			if err := os.Unsetenv("REVIEW_SOURCE_REFRESH_FREQUENCY"); err != nil {
+				t.Fatal(err)
+			}
+			var input CLIInput
+			parser := newCLIParser(t, &input)
+			_, err := parser.Parse(append(tt.args, t.TempDir()))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parse error = %v", err)
+			}
+			if err == nil && input.ReviewSourceRefreshFrequency != tt.frequency {
+				t.Fatalf("interval = %d days", input.ReviewSourceRefreshFrequency)
+			}
+		})
+	}
+	t.Run("environment and flag override", func(t *testing.T) {
+		t.Setenv("REVIEW_SOURCE_REFRESH_FREQUENCY", "2")
+		var input CLIInput
+		parser := newCLIParser(t, &input)
+		if _, err := parser.Parse([]string{t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+		if input.ReviewSourceRefreshFrequency != 2 {
+			t.Fatalf("environment interval = %d", input.ReviewSourceRefreshFrequency)
+		}
+		var overridden CLIInput
+		parser = newCLIParser(t, &overridden)
+		if _, err := parser.Parse([]string{"--review-source-refresh-frequency=3", t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+		if overridden.ReviewSourceRefreshFrequency != 3 {
+			t.Fatalf("overridden interval = %d", overridden.ReviewSourceRefreshFrequency)
+		}
+	})
+}
+
 func newCLIParser(t *testing.T, input *CLIInput) *kong.Kong {
 	t.Helper()
 	parser, err := kong.New(input, kong.Vars{
