@@ -331,6 +331,30 @@ func TestScheduledRefreshDoesNotWriteAfterCancellation(t *testing.T) {
 	}
 }
 
+func TestScheduledRefreshDoesNotCompleteAfterCancellation(t *testing.T) {
+	idx := newTestIndexer(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	canceledIndex := &cancelOnEmptyRefreshIndex{BleveIndexer: idx.BleveIndexer, cancel: cancel}
+	err := refreshWindowDocuments(ctx, canceledIndex, nil, 1, "2026-01-01", RefreshSchedule{Frequency: 1})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("refresh error = %v, want cancellation", err)
+	}
+	progress, err := idx.ReviewRefreshProgress()
+	if err != nil || progress.CompletedDate != "" {
+		t.Fatalf("canceled refresh progress = %+v, %v", progress, err)
+	}
+}
+
+type cancelOnEmptyRefreshIndex struct {
+	*index.BleveIndexer
+	cancel context.CancelFunc
+}
+
+func (i *cancelOnEmptyRefreshIndex) ReviewRefreshDocuments(string, int) ([]index.Document, error) {
+	i.cancel()
+	return nil, nil
+}
+
 func TestScheduledRefreshCanceledBeforeIndexReady(t *testing.T) {
 	stop := StartScheduledRefresh(make(chan struct{}), nil, nil, 1, RefreshSchedule{StartHour: 2, EndHour: 6, Frequency: 1})
 	done := make(chan struct{})

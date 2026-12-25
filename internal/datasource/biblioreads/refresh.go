@@ -127,23 +127,13 @@ func refreshWindowDocuments(ctx context.Context, idx scheduledRefreshIndex, clie
 			log.Printf("Scheduled Goodreads refresh interrupted: %d attempted, %d failed", attempted, failed)
 		}
 	}()
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	err = index.ProcessDocumentBatches(ctx, func() ([]index.Document, error) {
 		documents, err := idx.ReviewRefreshDocuments(progress.After, batchSize)
 		if err != nil {
-			return fmt.Errorf("listing documents for review refresh: %w", err)
+			return nil, fmt.Errorf("listing documents for review refresh: %w", err)
 		}
-		if len(documents) == 0 {
-			progress.After = ""
-			progress.CompletedDate = date
-			if err := idx.StoreReviewRefreshProgress(progress); err != nil {
-				return fmt.Errorf("saving review refresh completion: %w", err)
-			}
-			log.Printf("Scheduled Goodreads refresh finished: %d attempted, %d failed", attempted, failed)
-			return nil
-		}
+		return documents, nil
+	}, func(documents []index.Document) error {
 		for _, document := range documents {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -165,7 +155,18 @@ func refreshWindowDocuments(ctx context.Context, idx scheduledRefreshIndex, clie
 				return fmt.Errorf("saving review refresh progress: %w", err)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
+	progress.After = ""
+	progress.CompletedDate = date
+	if err := idx.StoreReviewRefreshProgress(progress); err != nil {
+		return fmt.Errorf("saving review refresh completion: %w", err)
+	}
+	log.Printf("Scheduled Goodreads refresh finished: %d attempted, %d failed", attempted, failed)
+	return nil
 }
 
 func refreshDue(progress index.ReviewRefreshProgress, date string, schedule RefreshSchedule) (bool, error) {
@@ -205,7 +206,6 @@ func refreshRating(ctx context.Context, idx scheduledRefreshIndex, client schedu
 	if !hasRating(book.Rating) || book.ResourceID == "" || book.LegacyBookID <= 0 {
 		return fmt.Errorf("incomplete or invalid details for Goodreads book %s", id)
 	}
-	value := parseRating(book.Rating, document.ID)
 	return idx.UpdateDocument(document.ID, func(current *index.DocumentUpdate) (bool, error) {
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -214,20 +214,16 @@ func refreshRating(ctx context.Context, idx scheduledRefreshIndex, client schedu
 		if err != nil {
 			return false, err
 		}
-		if data != original || current.DataSourceScoreValue != document.DataSourceScoreValue ||
-			searchQuery(current.Document) != searchQuery(document) ||
-			current.Series != document.Series || current.SeriesIndex != document.SeriesIndex {
+		if data.URL != original.URL || data.Enriched != original.Enriched ||
+			bookDetailsChanged(current.Document, document, data, original) ||
+			bookMatchChanged(current.Document, document) {
 			return false, fmt.Errorf("document %s changed during Goodreads refresh", document.ID)
 		}
-		changed := current.DataSourceScoreValue != value
-		current.DataSourceScoreValue = value
-		if book.RatingCount != "" && data.RatingCount != book.RatingCount {
-			data.RatingCount = book.RatingCount
-			changed = true
-		}
-		if !changed {
+		rating, count := updatedRating(current.Document, data, book)
+		if current.DataSourceScoreValue == rating && data.RatingCount == count {
 			return false, nil
 		}
+		current.DataSourceScoreValue, data.RatingCount = rating, count
 		return true, index.SetDataSourceData(&current.Document, Source, data)
 	})
 }

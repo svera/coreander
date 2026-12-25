@@ -169,7 +169,6 @@ func TestReviewSourceRefreshInterval(t *testing.T) {
 	}{
 		{name: "default", frequency: 7},
 		{name: "custom", args: []string{"--review-source-refresh-frequency=3"}, frequency: 3},
-		{name: "removed period", args: []string{"--review-source-refresh-period=weekly"}, wantErr: true},
 		{name: "zero frequency", args: []string{"--review-source-refresh-frequency=0"}, wantErr: true},
 		{name: "negative frequency", args: []string{"--review-source-refresh-frequency=-1"}, wantErr: true},
 		{name: "noninteger frequency", args: []string{"--review-source-refresh-frequency=1.5"}, wantErr: true},

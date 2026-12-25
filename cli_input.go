@@ -89,9 +89,9 @@ type CLIInput struct {
 	ReviewSourceInstances      []string `env:"REVIEW_SOURCE_INSTANCES" name:"review-source-instances" sep:"," help:"Comma-separated HTTP or HTTPS BiblioReads endpoints you host or whose operators permit automation. Multiple instances can improve lookup throughput. Required to enable review lookups; omit to disable. May be repeated."`
 	// ReviewSourceCacheTTL defines how long review-source responses are cached in memory, in seconds. Defaults to 24 hours.
 	ReviewSourceCacheTTL         int  `env:"REVIEW_SOURCE_CACHE_TTL" default:"86400" name:"review-source-cache-ttl" help:"Duration in seconds for which review-source responses are cached in memory. Set to 0 to disable caching. Defaults to 24 hours (86400 seconds)."`
-	ReviewSourceRefreshStart     *int `env:"REVIEW_SOURCE_REFRESH_START" name:"review-source-refresh-start" help:"Start hour (0-23, server local time) for scheduled Goodreads rating refresh. Requires review-source-refresh-end and configured instances."`
-	ReviewSourceRefreshEnd       *int `env:"REVIEW_SOURCE_REFRESH_END" name:"review-source-refresh-end" help:"Exclusive end hour (0-23, server local time) for scheduled Goodreads rating refresh. Requires review-source-refresh-start and configured instances."`
-	ReviewSourceRefreshFrequency int  `env:"REVIEW_SOURCE_REFRESH_FREQUENCY" name:"review-source-refresh-frequency" default:"7" help:"Days between completed Goodreads refresh passes. Defaults to 7."`
+	ReviewSourceRefreshStart     *int `env:"REVIEW_SOURCE_REFRESH_START" name:"review-source-refresh-start" help:"Start hour (0-23, server local time) for scheduled review-source rating refresh. Requires review-source-refresh-end and configured instances."`
+	ReviewSourceRefreshEnd       *int `env:"REVIEW_SOURCE_REFRESH_END" name:"review-source-refresh-end" help:"Exclusive end hour (0-23, server local time) for scheduled review-source rating refresh. Requires review-source-refresh-start and configured instances."`
+	ReviewSourceRefreshFrequency int  `env:"REVIEW_SOURCE_REFRESH_FREQUENCY" name:"review-source-refresh-frequency" default:"7" help:"Days between completed review-source refresh passes. Defaults to 7."`
 	// ShareCommentMaxSize defines the maximum length for share comments in characters. Defaults to 280.
 	ShareCommentMaxSize int `env:"SHARE_COMMENT_MAX_SIZE" short:"m" default:"280" name:"share-comment-max-size" help:"Maximum length for share comments in characters. Defaults to 280."`
 	// ShareMaxRecipients defines the maximum number of recipients allowed when sharing a document. Defaults to 10.

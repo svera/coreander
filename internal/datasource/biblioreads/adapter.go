@@ -111,35 +111,51 @@ func (p *Enricher) StoreDetails(document index.Document, bookURL string, book Bo
 		if err != nil {
 			return false, err
 		}
-		if searchQuery(current.Document) != searchQuery(document) || current.Series != document.Series || current.SeriesIndex != document.SeriesIndex || data.URL != bookURL {
+		if bookMatchChanged(current.Document, document) || data.URL != bookURL {
 			return false, fmt.Errorf("BiblioReads match changed for document %s", document.ID)
 		}
-		rating := current.DataSourceScoreValue
-		if book.Rating != "" {
-			rating = parseRating(book.Rating, document.ID)
-		}
+		rating, count := updatedRating(current.Document, data, book)
 		ratingChanged := rating != current.DataSourceScoreValue
-		countChanged := book.RatingCount != "" && data.RatingCount != book.RatingCount
+		countChanged := count != data.RatingCount
 		idsChanged := hasIDs && (data.ResourceID != book.ResourceID || data.LegacyBookID != book.LegacyBookID)
 		if !ratingChanged && !countChanged && !idsChanged {
 			return false, nil
 		}
-		detailsChanged := data.RatingCount != original.RatingCount ||
-			data.ResourceID != original.ResourceID ||
-			data.LegacyBookID != original.LegacyBookID ||
-			current.DataSourceScoreValue != document.DataSourceScoreValue
-		if original.URL != "" && detailsChanged {
+		if original.URL != "" && bookDetailsChanged(current.Document, document, data, original) {
 			return false, fmt.Errorf("BiblioReads details changed for document %s", document.ID)
 		}
 		current.DataSourceScoreValue = rating
 		if countChanged {
-			data.RatingCount = book.RatingCount
+			data.RatingCount = count
 		}
 		if idsChanged {
 			data.ResourceID, data.LegacyBookID = book.ResourceID, book.LegacyBookID
 		}
 		return true, index.SetDataSourceData(&current.Document, Source, data)
 	})
+}
+
+func bookMatchChanged(current, original index.Document) bool {
+	return searchQuery(current) != searchQuery(original) ||
+		current.Series != original.Series || current.SeriesIndex != original.SeriesIndex
+}
+
+func bookDetailsChanged(current, original index.Document, data, originalData DocumentData) bool {
+	return data.RatingCount != originalData.RatingCount ||
+		data.ResourceID != originalData.ResourceID ||
+		data.LegacyBookID != originalData.LegacyBookID ||
+		current.DataSourceScoreValue != original.DataSourceScoreValue
+}
+
+func updatedRating(document index.Document, data DocumentData, book BookResponse) (float64, string) {
+	rating, count := document.DataSourceScoreValue, data.RatingCount
+	if book.Rating != "" {
+		rating = parseRating(book.Rating, document.ID)
+	}
+	if book.RatingCount != "" {
+		count = book.RatingCount
+	}
+	return rating, count
 }
 
 func (p *Enricher) enrich(ctx context.Context, idx *index.BleveIndexer, document index.Document) (SearchResult, error) {
@@ -189,7 +205,7 @@ func (p *Enricher) enrich(ctx context.Context, idx *index.BleveIndexer, document
 		}
 	}
 	err = idx.UpdateDocument(document.ID, func(current *index.DocumentUpdate) (bool, error) {
-		if searchQuery(current.Document) != q || current.Series != document.Series || current.SeriesIndex != document.SeriesIndex {
+		if bookMatchChanged(current.Document, document) {
 			return false, nil
 		}
 		data, err := index.DataSourceData[DocumentData](current.Document, Source)
