@@ -14,7 +14,7 @@ import (
 type scheduledRefreshIndex interface {
 	ReviewRefreshProgress() (index.ReviewRefreshProgress, error)
 	StoreReviewRefreshProgress(index.ReviewRefreshProgress) error
-	ReviewRefreshDocuments(string, int) ([]index.Document, error)
+	DocumentsAfterID(string, int) ([]index.Document, error)
 	UpdateDocument(string, func(*index.DocumentUpdate) (bool, error)) error
 }
 
@@ -128,7 +128,7 @@ func refreshWindowDocuments(ctx context.Context, idx scheduledRefreshIndex, clie
 		}
 	}()
 	err = index.ProcessDocumentBatches(ctx, func() ([]index.Document, error) {
-		documents, err := idx.ReviewRefreshDocuments(progress.After, batchSize)
+		documents, err := idx.DocumentsAfterID(progress.After, batchSize)
 		if err != nil {
 			return nil, fmt.Errorf("listing documents for review refresh: %w", err)
 		}

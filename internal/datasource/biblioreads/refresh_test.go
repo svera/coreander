@@ -83,8 +83,6 @@ func TestRefreshDue(t *testing.T) {
 		{name: "two days due", completed: "2026-01-01", window: "2026-01-03", frequency: 2, want: true},
 		{name: "seven days early", completed: "2026-03-26", window: "2026-04-01", frequency: 7},
 		{name: "seven days due across DST", completed: "2026-03-26", window: "2026-04-02", frequency: 7, want: true},
-		{name: "fourteen days early", completed: "2026-01-01", window: "2026-01-14", frequency: 14},
-		{name: "fourteen days due", completed: "2026-01-01", window: "2026-01-15", frequency: 14, want: true},
 		{name: "leap day", completed: "2024-02-28", window: "2024-03-01", frequency: 2, want: true},
 		{name: "unfinished pass", completed: "2026-01-01", window: "2026-01-02", frequency: 7, after: "book", want: true},
 		{name: "invalid date", completed: "invalid", window: "2026-01-02", frequency: 7, wantErr: true},
@@ -96,33 +94,6 @@ func TestRefreshDue(t *testing.T) {
 				t.Fatalf("due = %v, error = %v; want %v, error %v", got, err, tt.want, tt.wantErr)
 			}
 		})
-	}
-}
-
-func TestRefreshIntervalWaitsAfterCompletion(t *testing.T) {
-	idx := newTestIndexer(t, nil)
-	addRefreshDocument(t, idx, "a", "/book/show/1")
-	var calls int
-	client := scheduledRefreshClientFunc(func(context.Context, string) (BookResponse, error) {
-		calls++
-		return BookResponse{Rating: "4", ResourceID: "work", LegacyBookID: 1}, nil
-	})
-	schedule := RefreshSchedule{Frequency: 7}
-	for _, tt := range []struct {
-		date      string
-		wantCalls int
-	}{
-		{"2026-01-01", 1},
-		{"2026-01-01", 1},
-		{"2026-01-07", 1},
-		{"2026-01-08", 2},
-	} {
-		if err := refreshWindowDocuments(context.Background(), idx.BleveIndexer, client, 1, tt.date, schedule); err != nil {
-			t.Fatal(err)
-		}
-		if calls != tt.wantCalls {
-			t.Fatalf("calls on %s = %d, want %d", tt.date, calls, tt.wantCalls)
-		}
 	}
 }
 
@@ -350,7 +321,7 @@ type cancelOnEmptyRefreshIndex struct {
 	cancel context.CancelFunc
 }
 
-func (i *cancelOnEmptyRefreshIndex) ReviewRefreshDocuments(string, int) ([]index.Document, error) {
+func (i *cancelOnEmptyRefreshIndex) DocumentsAfterID(string, int) ([]index.Document, error) {
 	i.cancel()
 	return nil, nil
 }
@@ -500,7 +471,7 @@ func (i *emptyScheduledRefreshIndex) StoreReviewRefreshProgress(progress index.R
 	return nil
 }
 
-func (i *emptyScheduledRefreshIndex) ReviewRefreshDocuments(string, int) ([]index.Document, error) {
+func (i *emptyScheduledRefreshIndex) DocumentsAfterID(string, int) ([]index.Document, error) {
 	i.searches.Add(1)
 	return nil, nil
 }

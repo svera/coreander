@@ -253,8 +253,8 @@ func (b *BleveIndexer) StoreReviewRefreshProgress(progress ReviewRefreshProgress
 	return b.documentsIdx.SetInternal(reviewRefreshKey, raw)
 }
 
-// ReviewRefreshDocuments returns documents in stable index ID order.
-func (b *BleveIndexer) ReviewRefreshDocuments(after string, size int) ([]Document, error) {
+// DocumentsAfterID returns a batch in index ID order, starting after the given ID.
+func (b *BleveIndexer) DocumentsAfterID(after string, size int) ([]Document, error) {
 	if size <= 0 {
 		return nil, fmt.Errorf("review refresh batch size must be positive")
 	}

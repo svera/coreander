@@ -40,7 +40,7 @@ func TestReviewRefreshProgressSurvivesReopen(t *testing.T) {
 	if err := documents.Delete("a"); err != nil {
 		t.Fatal(err)
 	}
-	batch, err := idx.ReviewRefreshDocuments(got.After, 2)
+	batch, err := idx.DocumentsAfterID(got.After, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
