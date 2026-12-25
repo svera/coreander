@@ -89,7 +89,7 @@ func TestRefreshDue(t *testing.T) {
 		{name: "invalid frequency", wantErr: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := refreshDue(index.ReviewRefreshProgress{CompletedDate: tt.completed, After: tt.after}, tt.window, RefreshSchedule{Frequency: tt.frequency})
+			got, err := refreshDue(index.ReviewRefreshProgress{CompletedDate: tt.completed, After: tt.after}, tt.window, tt.frequency)
 			if (err != nil) != tt.wantErr || got != tt.want {
 				t.Fatalf("due = %v, error = %v; want %v, error %v", got, err, tt.want, tt.wantErr)
 			}

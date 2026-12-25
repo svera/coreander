@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"sync"
 	"time"
 
 	"github.com/svera/coreander/v5/internal/index"
@@ -32,18 +31,19 @@ type RefreshSchedule struct {
 // The returned function cancels the worker and waits for it to stop.
 func StartScheduledRefresh(ready <-chan struct{}, idx *index.BleveIndexer, client *Client, batchSize int, schedule RefreshSchedule) func() {
 	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	wg.Go(func() {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
 		select {
 		case <-ctx.Done():
 			return
 		case <-ready:
 		}
 		runScheduledRefresh(ctx, idx, client, batchSize, schedule)
-	})
+	}()
 	return func() {
 		cancel()
-		wg.Wait()
+		<-done
 	}
 }
 
@@ -113,7 +113,7 @@ func refreshWindowDocuments(ctx context.Context, idx scheduledRefreshIndex, clie
 	if err != nil {
 		return fmt.Errorf("reading review refresh progress: %w", err)
 	}
-	due, err := refreshDue(progress, date, schedule)
+	due, err := refreshDue(progress, date, schedule.Frequency)
 	if err != nil {
 		return err
 	}
@@ -169,8 +169,8 @@ func refreshWindowDocuments(ctx context.Context, idx scheduledRefreshIndex, clie
 	return nil
 }
 
-func refreshDue(progress index.ReviewRefreshProgress, date string, schedule RefreshSchedule) (bool, error) {
-	if schedule.Frequency < 1 {
+func refreshDue(progress index.ReviewRefreshProgress, date string, frequency int) (bool, error) {
+	if frequency < 1 {
 		return false, fmt.Errorf("refresh frequency must be positive")
 	}
 	if progress.CompletedDate == "" {
@@ -187,11 +187,8 @@ func refreshDue(progress index.ReviewRefreshProgress, date string, schedule Refr
 	if progress.After != "" {
 		return true, nil
 	}
-	if !window.After(completed) {
-		return false, nil
-	}
 	days := (window.Unix() - completed.Unix()) / 86400
-	return days >= int64(schedule.Frequency), nil
+	return days >= int64(frequency), nil
 }
 
 func refreshRating(ctx context.Context, idx scheduledRefreshIndex, client scheduledRefreshClient, document index.Document, original DocumentData) error {
