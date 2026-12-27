@@ -58,6 +58,14 @@
 
   window.addEventListener("scroll", onScrollOrResize, { passive: true });
   window.addEventListener("resize", onScrollOrResize);
+  document.body.addEventListener("htmx:afterSwap", (event) => {
+    if (event.detail.target.id !== "list") return;
+    if (document.querySelector("#list .search-empty-state") && typeof bootstrap !== "undefined") {
+      document.querySelectorAll("#search-filters-sidebar-col .offcanvas-xl.show")
+        .forEach((drawer) => bootstrap.Offcanvas.getInstance(drawer)?.hide());
+    }
+    onScrollOrResize();
+  });
 
   // Initial check (e.g. refresh at bottom of page)
   updatePin();

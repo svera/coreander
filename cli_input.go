@@ -88,7 +88,10 @@ type CLIInput struct {
 	ServerDynamicImageCacheTTL int      `env:"SERVER_DYNAMIC_IMAGE_CACHE_TTL" default:"86400" name:"server-dynamic-image-cache-ttl" help:"Server-side cache duration for dynamically generated images (covers, author images) in seconds. Defaults to 24 hours (86400 seconds)."`
 	ReviewSourceInstances      []string `env:"REVIEW_SOURCE_INSTANCES" name:"review-source-instances" sep:"," help:"Comma-separated HTTP or HTTPS BiblioReads endpoints you host or whose operators permit automation. Multiple instances can improve lookup throughput. Required to enable review lookups; omit to disable. May be repeated."`
 	// ReviewSourceCacheTTL defines how long review-source responses are cached in memory, in seconds. Defaults to 24 hours.
-	ReviewSourceCacheTTL int `env:"REVIEW_SOURCE_CACHE_TTL" default:"86400" name:"review-source-cache-ttl" help:"Duration in seconds for which review-source responses are cached in memory. Set to 0 to disable caching. Defaults to 24 hours (86400 seconds)."`
+	ReviewSourceCacheTTL         int  `env:"REVIEW_SOURCE_CACHE_TTL" default:"86400" name:"review-source-cache-ttl" help:"Duration in seconds for which review-source responses are cached in memory. Set to 0 to disable caching. Defaults to 24 hours (86400 seconds)."`
+	ReviewSourceRefreshStart     *int `env:"REVIEW_SOURCE_REFRESH_START" name:"review-source-refresh-start" help:"Start hour (0-23, server local time) for scheduled review-source rating refresh. Requires review-source-refresh-end and configured instances."`
+	ReviewSourceRefreshEnd       *int `env:"REVIEW_SOURCE_REFRESH_END" name:"review-source-refresh-end" help:"Exclusive end hour (0-23, server local time) for scheduled review-source rating refresh. Requires review-source-refresh-start and configured instances."`
+	ReviewSourceRefreshFrequency int  `env:"REVIEW_SOURCE_REFRESH_FREQUENCY" name:"review-source-refresh-frequency" default:"7" help:"Days between completed review-source refresh passes. Defaults to 7."`
 	// ShareCommentMaxSize defines the maximum length for share comments in characters. Defaults to 280.
 	ShareCommentMaxSize int `env:"SHARE_COMMENT_MAX_SIZE" short:"m" default:"280" name:"share-comment-max-size" help:"Maximum length for share comments in characters. Defaults to 280."`
 	// ShareMaxRecipients defines the maximum number of recipients allowed when sharing a document. Defaults to 10.
@@ -145,6 +148,23 @@ func (c CLIInput) Validate() error {
 	// disable caching, so a negative value is most likely a typo.
 	if c.ReviewSourceCacheTTL < 0 {
 		return fmt.Errorf("review-source-cache-ttl must not be negative, got %v", c.ReviewSourceCacheTTL)
+	}
+	if c.ReviewSourceRefreshFrequency < 1 {
+		return fmt.Errorf("review-source-refresh-frequency must be greater than 0, got %v", c.ReviewSourceRefreshFrequency)
+	}
+	if (c.ReviewSourceRefreshStart == nil) != (c.ReviewSourceRefreshEnd == nil) {
+		return fmt.Errorf("review-source-refresh-start and review-source-refresh-end must both be specified")
+	}
+	if c.ReviewSourceRefreshStart != nil {
+		if *c.ReviewSourceRefreshStart < 0 || *c.ReviewSourceRefreshStart > 23 || *c.ReviewSourceRefreshEnd < 0 || *c.ReviewSourceRefreshEnd > 23 {
+			return fmt.Errorf("review-source-refresh-start and review-source-refresh-end must be hours from 0 to 23")
+		}
+		if *c.ReviewSourceRefreshStart == *c.ReviewSourceRefreshEnd {
+			return fmt.Errorf("review-source-refresh-start and review-source-refresh-end must differ")
+		}
+		if len(c.ReviewSourceInstances) == 0 {
+			return fmt.Errorf("review-source-refresh-start and review-source-refresh-end require review-source-instances")
+		}
 	}
 	for _, instance := range c.ReviewSourceInstances {
 		u, err := url.Parse(instance)

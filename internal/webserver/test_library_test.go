@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/svera/coreander/v5/internal/datasource/biblioreads"
 	"github.com/svera/coreander/v5/internal/metadata"
 	"github.com/svera/coreander/v5/internal/precisiondate"
 	"github.com/svera/coreander/v5/internal/webserver"
+	authorcontroller "github.com/svera/coreander/v5/internal/webserver/controller/author"
 )
 
 const testLibraryDir = "testdata/library"
@@ -83,5 +85,8 @@ func defaultTestConfig() webserver.Config {
 		UploadDocumentMaxSize: 1,
 		SessionTimeout:        24 * time.Hour,
 		RecoveryTimeout:       2 * time.Hour,
+		AuthorProfileLinkProviders: []authorcontroller.ProfileLinkProvider{
+			biblioreads.NewBioSource(nil),
+		},
 	}
 }

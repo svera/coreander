@@ -53,5 +53,10 @@
             {{end}}
         </dl>
         <p class="text-muted">{{.Author.DocumentCount}} {{if eq .Author.DocumentCount 1}}{{t .Lang "document"}}{{else}}{{t .Lang "documents"}}{{end}}</p>
+        {{if .DataSourceLinks}}
+            <ul class="list-unstyled mb-2">
+                {{template "partials/author-data-source-link" .DataSourceLinks}}
+            </ul>
+        {{end}}
     </div>
 </div>

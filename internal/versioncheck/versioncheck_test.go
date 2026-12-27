@@ -14,6 +14,7 @@ func TestCanonicalize(t *testing.T) {
 		wantOK bool
 	}{
 		{"v5.0.1", "v5.0.1", true},
+		{"V5.0.1", "v5.0.1", true},
 		{"5.0.1", "v5.0.1", true},
 		{"v5.0.1-3-gabc1234", "v5.0.1", true},
 		{"v5.0.1-dirty", "v5.0.1", true},
@@ -40,6 +41,7 @@ func TestIsOlder(t *testing.T) {
 		want    bool
 	}{
 		{"v5.0.0", "v5.0.1", true},
+		{"v5.6.1", "V5.6.2", true},
 		{"v5.0.1", "v5.0.1", false},
 		{"v5.0.2", "v5.0.1", false},
 		{"v5.0.1-2-gabc", "v5.0.2", true},

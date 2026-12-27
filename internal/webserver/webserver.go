@@ -68,6 +68,8 @@ type Config struct {
 	VersionChecker             *versioncheck.Checker
 	// AuthorBioProvider enables author biographies on author pages when set.
 	AuthorBioProvider author.BioProvider
+	// AuthorProfileLinkProviders provide independently editable author profile links.
+	AuthorProfileLinkProviders []author.ProfileLinkProvider
 }
 
 type Sender interface {

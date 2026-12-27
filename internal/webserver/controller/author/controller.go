@@ -3,6 +3,7 @@ package author
 import (
 	"io/fs"
 
+	"github.com/rickb777/date/v2"
 	"github.com/spf13/afero"
 	datasourcemodel "github.com/svera/coreander/v5/internal/datasource/model"
 	"github.com/svera/coreander/v5/internal/index"
@@ -14,10 +15,6 @@ type Sender interface {
 	From() string
 }
 
-type DataSourceLinkProvider interface {
-	AuthorLink(author index.Author, language string) datasourcemodel.DataSourceLink
-}
-
 type ProfileInputProvider interface {
 	ProfileServiceName() string
 	ProfileValue(author index.Author) string
@@ -26,6 +23,11 @@ type ProfileInputProvider interface {
 type AuthorDataSourceProfileProvider interface {
 	ProfileInputProvider
 	ReferenceKey() string
+}
+
+type ProfileLinkProvider interface {
+	AuthorDataSourceProfileProvider
+	NormalizeAuthorID(value string) (string, error)
 }
 
 type ProfileInput struct {
@@ -57,10 +59,10 @@ func AuthorDataSourceReference(author index.Author, provider AuthorDataSourcePro
 	return author.DataSourceReferences[key]
 }
 
-func NewMetadataProfileInput(provider ProfileInputProvider, author index.Author, style string) ProfileInput {
-	action := "/authors/" + author.Slug
+func NewSourceProfileInput(provider AuthorDataSourceProfileProvider, author index.Author, style string) ProfileInput {
+	action := "/authors/" + author.Slug + "?source=" + provider.ReferenceKey()
 	if style == "clear" {
-		action += "?style=clear"
+		action += "&style=clear"
 	}
 	return NewProfileInput(provider, author, "sourceID", "put", action)
 }
@@ -69,8 +71,10 @@ func NewMetadataProfileInput(provider ProfileInputProvider, author index.Author,
 type IdxReader interface {
 	SearchAuthors(searchFields index.AuthorSearchFields, page, resultsPerPage int) (result.Paginated[[]index.Author], error)
 	SearchByAuthor(searchFields index.SearchFields, page, resultsPerPage int) (result.Paginated[[]index.Document], error)
+	FirstAuthorPublicationDateUpperBound(slug string) (date.Date, error)
 	Author(slug, lang string) (index.Author, error)
 	IndexAuthor(author index.Author) error
+	UpdateAuthorDataSourceReference(slug, source, value string) error
 	Languages() ([]string, error)
 }
 
@@ -90,6 +94,7 @@ type Config struct {
 	ClientImageCacheTTL    int
 	ServerImageCacheTTL    int
 	ReviewSourceConfigured bool
+	ProfileLinkProviders   []ProfileLinkProvider
 }
 
 type Controller struct {
@@ -101,11 +106,12 @@ type Controller struct {
 	dataSource              DataSource
 	appFs                   afero.Fs
 	embeddedImagesFS        fs.FS
-	dataSourceLinkProviders []DataSourceLinkProvider
+	dataSourceLinkProviders []model.DataSourceLinkProvider
+	profileLinkProviders    []ProfileLinkProvider
 	bioProvider             BioProvider
 }
 
-func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config, dataSource DataSource, appFs afero.Fs, embeddedImagesFS fs.FS, dataSourceLinkProviders ...DataSourceLinkProvider) *Controller {
+func NewController(hlRepository highlightsRepository, readingRepository readingRepository, sender Sender, idx IdxReader, cfg Config, dataSource DataSource, appFs afero.Fs, embeddedImagesFS fs.FS, dataSourceLinkProviders ...model.DataSourceLinkProvider) *Controller {
 	return &Controller{
 		hlRepository:            hlRepository,
 		readingRepository:       readingRepository,
@@ -116,31 +122,41 @@ func NewController(hlRepository highlightsRepository, readingRepository readingR
 		appFs:                   appFs,
 		embeddedImagesFS:        embeddedImagesFS,
 		dataSourceLinkProviders: dataSourceLinkProviders,
+		profileLinkProviders:    cfg.ProfileLinkProviders,
 	}
 }
 
 func (a *Controller) authorDataSourceLinks(author index.Author, language string) []datasourcemodel.DataSourceLink {
-	return DataSourceLinks(author, language, a.dataSourceLinkProviders...)
+	return model.DataSourceLinks(author, language, a.dataSourceLinkProviders...)
 }
 
-func DataSourceLinks(author index.Author, language string, providers ...DataSourceLinkProvider) []datasourcemodel.DataSourceLink {
-	var links []datasourcemodel.DataSourceLink
-	for _, provider := range providers {
-		if provider == nil {
-			continue
-		}
-		link := provider.AuthorLink(author, language)
-		if link.URL != "" {
-			links = append(links, link)
-		}
-	}
-	return links
-}
-
-func (a *Controller) profileInputs(author index.Author, lang, style, invalidName, submittedValue string) []ProfileInput {
+func (a *Controller) profileInputs(author index.Author, lang, style, invalidName, submittedValue, invalidSource string) []ProfileInput {
 	var inputs []ProfileInput
 	if a.dataSource != nil {
-		inputs = append(inputs, NewMetadataProfileInput(a.dataSource, author, style))
+		input := NewSourceProfileInput(a.dataSource, author, style)
+		if invalidName == input.Name && invalidSource == a.dataSource.ReferenceKey() {
+			input.Value = submittedValue
+			input.Invalid = true
+			input.ErrorMessage = "Enter a valid profile URL or ID."
+			input.ErrorID = "profile-error-" + author.Slug
+		}
+		inputs = append(inputs, input)
+	}
+	for _, provider := range a.profileLinkProviders {
+		if a.dataSource != nil && provider.ReferenceKey() == a.dataSource.ReferenceKey() {
+			continue
+		}
+		if a.bioProvider != nil && a.bioProvider.ProfileServiceName() == provider.ProfileServiceName() {
+			continue
+		}
+		input := NewSourceProfileInput(provider, author, style)
+		if invalidName == input.Name && invalidSource == provider.ReferenceKey() {
+			input.Value = submittedValue
+			input.Invalid = true
+			input.ErrorMessage = "Enter a valid profile URL or ID."
+			input.ErrorID = "profile-error-" + author.Slug
+		}
+		inputs = append(inputs, input)
 	}
 	_, unifiedBio := a.metadataBioProvider()
 	if a.bioProvider != nil && !unifiedBio {
@@ -153,7 +169,7 @@ func (a *Controller) profileInputs(author index.Author, lang, style, invalidName
 		input.FormID = "author-bio-refresh"
 		input.Indicator = "#author-bio"
 		input.Disabled = "find button"
-		if invalidName == input.Name {
+		if invalidName == input.Name && invalidSource == "" {
 			input.Value = submittedValue
 			input.Invalid = true
 			input.ErrorMessage = "Enter a valid profile URL or ID."

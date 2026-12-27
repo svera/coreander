@@ -2,12 +2,12 @@
 <ul class="list-group rounded-0">
     {{range $i, $author := .Results.Hits}}
     <li class="list-group-item border border-0 p-0 mt-5">
-        {{template "partials/authors-list-item" dict "Lang" $.Lang "Author" $author}}
+        {{template "partials/authors-list-item" dict "Lang" $.Lang "Author" $author "DataSourceLinks" (index $.AuthorDataSourceLinks $author.Slug)}}
     </li>
     {{end}}
 </ul>
 {{else}}
-<p class="text-muted mt-5 text-center">{{t .Lang "No results found"}}</p>
+<p class="search-empty-state text-muted mt-5 text-center">{{t .Lang "No results found"}}</p>
 {{end}}
 
 {{ $length := len .Paginator.Pages }} {{ if gt $length 1 }}

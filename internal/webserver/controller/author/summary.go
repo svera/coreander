@@ -51,7 +51,7 @@ func (a *Controller) Summary(c fiber.Ctx) error {
 			"AuthorDataSourceReference": AuthorDataSourceReference(author, a.dataSource),
 			"DataSourceLinks":           a.authorDataSourceLinks(author, lang),
 			"ImageVersion":              imageVersion,
-			"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", ""),
+			"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", "", ""),
 		}
 		a.addBioVars(templateVars, template, author, lang)
 
@@ -62,7 +62,12 @@ func (a *Controller) Summary(c fiber.Ctx) error {
 		return nil
 	}
 
-	authorDataSource, err = a.dataSource.SearchAuthor(author.Name, supportedLanguages)
+	firstPublicationDateUpperBound, err := a.idx.FirstAuthorPublicationDateUpperBound(author.Slug)
+	if err != nil {
+		log.Println(err)
+		return fiber.ErrInternalServerError
+	}
+	authorDataSource, err = a.dataSource.SearchAuthor(author.Name, supportedLanguages, firstPublicationDateUpperBound)
 	if err != nil {
 		log.Println(err)
 		return fiber.ErrInternalServerError
@@ -81,7 +86,7 @@ func (a *Controller) Summary(c fiber.Ctx) error {
 		"AuthorDataSourceReference": AuthorDataSourceReference(author, a.dataSource),
 		"DataSourceLinks":           a.authorDataSourceLinks(author, lang),
 		"ImageVersion":              imageVersion,
-		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", ""),
+		"ProfileInputs":             a.profileInputs(author, lang, c.Query("style"), "", "", ""),
 	}
 	a.addBioVars(templateVars, template, author, lang)
 

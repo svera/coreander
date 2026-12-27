@@ -104,11 +104,11 @@ type Controller struct {
 	translator            i18n.Translator
 	reviewProvider        ReviewProvider
 	authorDataSource      authorcontroller.AuthorDataSourceProfileProvider
-	linkProviders         []authorcontroller.DataSourceLinkProvider
+	linkProviders         []model.DataSourceLinkProvider
 }
 
 // NewController creates a document controller. A nil reviewProvider disables scores and reviews.
-func NewController(hlRepository highlightsRepository, usersRepository usersRepository, readingRepository readingRepository, annotationsRepository annotationsRepository, sender Sender, idx IdxReaderWriter, appFs afero.Fs, cfg Config, translator i18n.Translator, reviewProvider ReviewProvider, authorDataSource authorcontroller.AuthorDataSourceProfileProvider, linkProviders ...authorcontroller.DataSourceLinkProvider) *Controller {
+func NewController(hlRepository highlightsRepository, usersRepository usersRepository, readingRepository readingRepository, annotationsRepository annotationsRepository, sender Sender, idx IdxReaderWriter, appFs afero.Fs, cfg Config, translator i18n.Translator, reviewProvider ReviewProvider, authorDataSource authorcontroller.AuthorDataSourceProfileProvider, linkProviders ...model.DataSourceLinkProvider) *Controller {
 	return &Controller{
 		hlRepository:          hlRepository,
 		usersRepository:       usersRepository,

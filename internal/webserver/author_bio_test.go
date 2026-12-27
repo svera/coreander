@@ -11,6 +11,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/gofiber/fiber/v3"
+	"github.com/rickb777/date/v2"
 	"github.com/svera/coreander/v5/internal/biography"
 	"github.com/svera/coreander/v5/internal/datasource/biblioreads"
 	datasourcemodel "github.com/svera/coreander/v5/internal/datasource/model"
@@ -353,7 +354,7 @@ type bioMetadataSource struct {
 func (*bioMetadataSource) NormalizeAuthorID(value string) (string, error) {
 	return strings.TrimPrefix(strings.TrimSpace(value), "https://example.org/authors/"), nil
 }
-func (s *bioMetadataSource) RetrieveAuthor(ids []string, _ []string) (datasourcemodel.Author, error) {
+func (s *bioMetadataSource) RetrieveAuthor(ids []string, _ []string, _ date.Date) (datasourcemodel.Author, error) {
 	return bioMetadata{sourceID: ids[0], link: s.link}, nil
 }
 func (*bioMetadataSource) OwnsLink(key string) bool {
@@ -390,9 +391,11 @@ func TestLocalizedAuthorBioUsesCurrentLanguageOnAuthorPage(t *testing.T) {
 	}
 	page := getPageWithCookie(t, app, admin, "/authors/john-doe/summary?l=es")
 	form := page.Find("#update-author-form-john-doe")
-	if form.Find(`input[name="sourceID"]`).Length() != 1 || form.Find("input").Length() != 1 ||
+	if form.Find(`input[name="sourceID"]`).Length() != 2 ||
+		form.Find(`input[name="sourceID"][aria-label*="Goodreads"]`).Length() != 1 ||
+		form.Find("input").Length() != 2 ||
 		form.Find(`input[name="catalogBioID"]`).Length() != 0 {
-		t.Fatal("metadata and biographies from the same service must share a single profile input")
+		t.Fatal("the metadata and Goodreads profile inputs must be shown without a duplicate biography input")
 	}
 	if page.Find(`[hx-get="/authors/john-doe/bio"]`).Length() != 1 || len(result.calls) != 0 {
 		t.Fatal("a known profile must enable lazy biography retrieval without requesting the source")
@@ -450,9 +453,9 @@ func TestMetadataProfileUpdateRefreshesBiography(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := parseHTMLResponse(t, response)
-		if response.StatusCode != http.StatusOK || page.Find(`input[name="sourceID"]`).Length() != 1 ||
+		if response.StatusCode != http.StatusOK || page.Find(`input[name="sourceID"]`).Length() != 2 ||
 			page.Find(`input[name="catalogBioID"]`).Length() != 0 {
-			t.Fatalf("unified update must return a single metadata profile input: status=%d", response.StatusCode)
+			t.Fatalf("unified update must return metadata and Goodreads profile inputs without a duplicate biography input: status=%d", response.StatusCode)
 		}
 		stored, err := idx.Author(author.Slug, "es")
 		if err != nil {
@@ -587,11 +590,12 @@ func TestAuthorUpdateGuidance(t *testing.T) {
 				if lang != "en" && guidance.Text() == "Update the author's external profile links below. The label on each field identifies its service." {
 					t.Fatalf("%s: guidance was not translated: %q", lang, guidance.Text())
 				}
-				if form.Find(`input[name="sourceID"][aria-label]`).Length() != 1 ||
+				if form.Find(`input[name="sourceID"][aria-label*="Wikidata"]`).Length() != 1 ||
+					(form.Find(`input[name="sourceID"][aria-label*="Goodreads"]`).Length() == 1) == enabled ||
 					(form.Find(`input[name="goodreadsID"][aria-label]`).Length() == 1) != enabled {
 					t.Fatalf("%s: expected labelled controls for available sources", lang)
 				}
-				wikidataInput := form.Find(`input[name="sourceID"]`)
+				wikidataInput := form.Find(`input[name="sourceID"][aria-label*="Wikidata"]`)
 				label := wikidataInput.AttrOr("aria-label", "")
 				if !strings.Contains(label, "Wikidata") ||
 					(lang != "en" && label == "Wikidata profile") {

@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -14,6 +15,8 @@ import (
 // their own source request limits because batch and upload pools run concurrently.
 const documentEnrichWorkers = 4
 
+var reviewRefreshKey = []byte("review_refresh_progress")
+
 // DocumentEnricher owns a provider's lookup policy and persisted payload.
 type DocumentEnricher interface {
 	// Source is the persisted storage key; Name is shown to users.
@@ -24,6 +27,28 @@ type DocumentEnricher interface {
 	// Transient failures must leave the document pending. Enrich may be called concurrently
 	// by multiple pools, so implementations must limit their own requests to the source.
 	Enrich(context.Context, *BleveIndexer, Document) error
+}
+
+// ProcessDocumentBatches runs batches until the next function returns no documents.
+func ProcessDocumentBatches(ctx context.Context, next func() ([]Document, error), process func([]Document) error) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		documents, err := next()
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if len(documents) == 0 {
+			return nil
+		}
+		if err := process(documents); err != nil {
+			return err
+		}
+	}
 }
 
 func (b *BleveIndexer) documentsNeedingProvider(source string, size int, excluded map[string]struct{}) ([]Document, uint64, error) {
@@ -89,24 +114,33 @@ func (b *BleveIndexer) enrichProvider(provider DocumentEnricher, tracker *progre
 	log.Printf("Enriching %d documents with %s data", total, provider.Source())
 	var failures []error
 	failedDocuments := make(map[string]struct{})
-	for iteration := 0; iteration < int(total)+10; iteration++ {
+	iteration := 0
+	exhausted := false
+	err = ProcessDocumentBatches(context.Background(), func() ([]Document, error) {
+		if iteration >= int(total)+10 {
+			exhausted = true
+			return nil, nil
+		}
+		iteration++
 		documents, _, err := b.documentsNeedingProvider(provider.Source(), batchSize, failedDocuments)
-		if err != nil {
-			failures = append(failures, err)
-			break
-		}
-		if len(documents) == 0 {
-			return errors.Join(failures...)
-		}
+		return documents, err
+	}, func(documents []Document) error {
 		for id, err := range b.enrichProviderBatch(provider, tracker, documents) {
 			failedDocuments[id] = struct{}{}
 			failures = append(failures, err)
 		}
+		return nil
+	})
+	if err != nil {
+		failures = append(failures, err)
 	}
 	if len(failures) > 0 {
 		return errors.Join(failures...)
 	}
-	return fmt.Errorf("document enrichment did not finish; some documents remain pending")
+	if exhausted {
+		return fmt.Errorf("document enrichment did not finish; some documents remain pending")
+	}
+	return nil
 }
 
 func (b *BleveIndexer) enrichProviderBatch(provider DocumentEnricher, tracker *progressTracker, documents []Document) map[string]error {
@@ -185,4 +219,69 @@ func (b *BleveIndexer) StoreDocumentData(documentID, source string, data any) er
 	}
 	b.providerProgressVersion.Add(1)
 	return nil
+}
+
+// ReviewRefreshProgress stores the last attempted document and completed local date.
+type ReviewRefreshProgress struct {
+	After         string `json:"after"`
+	CompletedDate string `json:"completedDate"`
+}
+
+func (b *BleveIndexer) ReviewRefreshProgress() (ReviewRefreshProgress, error) {
+	b.documentsMu.RLock()
+	defer b.documentsMu.RUnlock()
+	raw, err := b.documentsIdx.GetInternal(reviewRefreshKey)
+	if err != nil {
+		return ReviewRefreshProgress{}, err
+	}
+	var progress ReviewRefreshProgress
+	if len(raw) != 0 {
+		if err := json.Unmarshal(raw, &progress); err != nil {
+			return progress, fmt.Errorf("decoding review refresh progress: %w", err)
+		}
+	}
+	return progress, nil
+}
+
+func (b *BleveIndexer) StoreReviewRefreshProgress(progress ReviewRefreshProgress) error {
+	raw, err := json.Marshal(progress)
+	if err != nil {
+		return err
+	}
+	b.documentsMu.Lock()
+	defer b.documentsMu.Unlock()
+	return b.documentsIdx.SetInternal(reviewRefreshKey, raw)
+}
+
+// DocumentsAfterID returns a batch in index ID order, starting after the given ID.
+func (b *BleveIndexer) DocumentsAfterID(after string, size int) ([]Document, error) {
+	if size <= 0 {
+		return nil, fmt.Errorf("review refresh batch size must be positive")
+	}
+	req := bleve.NewSearchRequestOptions(bleve.NewMatchAllQuery(), size, 0, false)
+	req.SortBy([]string{"_id"})
+	if after != "" {
+		req.SetSearchAfter([]string{after})
+	}
+	req.Score = "none"
+	req.Fields = []string{"*"}
+	b.documentsMu.RLock()
+	result, err := b.documentsIdx.Search(req)
+	b.documentsMu.RUnlock()
+	if err != nil {
+		return nil, err
+	}
+	documents := make([]Document, 0, len(result.Hits))
+	for _, hit := range result.Hits {
+		document := hydrateDocument(hit)
+		if document.ID != hit.ID {
+			return nil, fmt.Errorf("could not hydrate document %s for review refresh", hit.ID)
+		}
+		document.DataSources, err = decodeDataSources(hit.Fields, hit.ID)
+		if err != nil {
+			return nil, err
+		}
+		documents = append(documents, document)
+	}
+	return documents, nil
 }

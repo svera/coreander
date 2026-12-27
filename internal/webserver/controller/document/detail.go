@@ -146,10 +146,10 @@ func (d *Controller) authorSummaryFor(authorSlug, lang string) authorSummary {
 		author.Slug = authorSlug
 	}
 
-	links := authorcontroller.DataSourceLinks(author, lang, d.linkProviders...)
+	links := model.DataSourceLinks(author, lang, d.linkProviders...)
 	var profileInputs []authorcontroller.ProfileInput
 	if d.authorDataSource != nil {
-		profileInputs = append(profileInputs, authorcontroller.NewMetadataProfileInput(d.authorDataSource, author, "clear"))
+		profileInputs = append(profileInputs, authorcontroller.NewSourceProfileInput(d.authorDataSource, author, "clear"))
 	}
 	return authorSummary{
 		Author: author, ImageVersion: fsutil.AuthorImageVersion(d.appFs, d.config.CacheDir, author.Slug),
