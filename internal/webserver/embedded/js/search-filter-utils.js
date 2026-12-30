@@ -119,9 +119,7 @@ function updateDateClearButtonState(dateControl) {
 function updateRangeClearButtonState(group) {
     const clearButton = group.querySelector('.clear-range-control')
     if (!clearButton) return
-    const legacy = group.closest?.('.size-filter')?.querySelectorAll('.size-legacy') || []
-    clearButton.disabled = !Array.from(group.querySelectorAll('input, select')).some(hasValue) &&
-        !Array.from(legacy).some(hasValue)
+    clearButton.disabled = !Array.from(group.querySelectorAll('input, select')).some(hasValue)
 }
 
 function resetDateControl(dateControl) {
@@ -149,18 +147,14 @@ export function initSizeFilter(searchFilters) {
     const unit = filter.querySelector('.size-unit')
     const type = filter.querySelector('.size-type')
     const bounds = Array.from(filter.querySelectorAll('.size-bound'))
-    const legacy = Array.from(filter.querySelectorAll('.size-legacy'))
     const help = Array.from(filter.querySelectorAll('.size-help'))
-    const notice = filter.querySelector('.size-legacy-notice')
 
     function refresh() {
         bounds.forEach(input => { input.max = unit.value === 'pages' ? '10000' : '1000' })
         help.forEach(element => { element.hidden = element.dataset.sizeHelp !== unit.value })
-        if (notice) notice.classList.toggle('d-none', !legacy.some(hasValue))
     }
 
     function update() {
-        legacy.forEach(input => { input.value = '' })
         type.value = bounds.some(hasValue) ? unit.value : ''
         refresh()
     }
@@ -298,8 +292,7 @@ function hasActiveFilters(searchFilters, searchFiltersForm) {
     if (hasCheckboxFilter) return true
 
     const subjectsHiddenInput = searchFilters.querySelector('input[name="subjects"]')
-    return Boolean(subjectsHiddenInput && subjectsHiddenInput.value.trim() !== '') ||
-        Array.from(searchFilters.querySelectorAll('.size-legacy')).some(hasValue)
+    return Boolean(subjectsHiddenInput && subjectsHiddenInput.value.trim() !== '')
 }
 
 export function initClearAllFilters(searchFilters, searchFiltersForm, { resetDateControls, resetRangeControls } = {}) {
@@ -335,7 +328,7 @@ export function initClearAllFilters(searchFilters, searchFiltersForm, { resetDat
             checkbox.checked = false
         })
         resetDateControls?.()
-        searchFilters.querySelectorAll('.size-legacy, .size-type').forEach(input => { input.value = '' })
+        searchFilters.querySelectorAll('.size-type').forEach(input => { input.value = '' })
         resetRangeControls?.()
         searchFilters.querySelectorAll('.size-unit').forEach(unit => unit.dispatchEvent(new Event('size-sync', { bubbles: true })))
 

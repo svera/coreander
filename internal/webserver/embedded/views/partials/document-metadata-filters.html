@@ -83,18 +83,11 @@
 {{end}}
 {{$hasTime := or $timeFrom $timeTo}}
 {{$hasPages := or $pagesFrom $pagesTo}}
-{{$preserveLegacy := or (and $hasTime $hasPages) (and $hasTime (not .HasReflowableDocs)) (and $hasPages (not .HasFixedDocs))}}
 {{$unit := "reading-time"}}
 {{if or (not .HasReflowableDocs) (and $hasPages (not $hasTime) .HasFixedDocs)}}{{$unit = "pages"}}{{end}}
 {{$from := 0.0}}{{$to := 0.0}}
 {{if eq $unit "reading-time"}}{{$from = $timeFrom}}{{$to = $timeTo}}{{else}}{{$from = $pagesFrom}}{{$to = $pagesTo}}{{end}}
 <div class="size-filter">
-    {{if $preserveLegacy}}
-    <input class="size-legacy" type="hidden" name="est-read-time-from" value="{{if $timeFrom}}{{$timeFrom}}{{end}}">
-    <input class="size-legacy" type="hidden" name="est-read-time-to" value="{{if $timeTo}}{{$timeTo}}{{end}}">
-    <input class="size-legacy" type="hidden" name="pages-from" value="{{if $pagesFrom}}{{$pagesFrom}}{{end}}">
-    <input class="size-legacy" type="hidden" name="pages-to" value="{{if $pagesTo}}{{$pagesTo}}{{end}}">
-    {{end}}
     {{if or .HasReflowableDocs .HasFixedDocs}}
     <fieldset class="mt-4">
         <legend class="fs-5"><i class="bi bi-book me-3"></i>{{t .Lang "Size"}}</legend>
@@ -118,15 +111,10 @@
                     </span>
                     <button type="button" class="input-group-text clear-range-control text-muted border-0 bg-transparent" aria-label='{{t .Lang "Clear size"}}' title='{{t .Lang "Clear size"}}'><i class="bi bi-x-lg"></i></button>
                 </div>
-                <input type="hidden" name="size-type" class="size-type" value="{{if and (not $preserveLegacy) (or $from $to)}}{{$unit}}{{end}}">
+                <input type="hidden" name="size-type" class="size-type" value="{{if or $from $to}}{{$unit}}{{end}}">
                 <div class="text-muted small" aria-live="polite">
                     {{if .HasReflowableDocs}}<span class="size-help" data-size-help="reading-time" {{if ne $unit "reading-time"}}hidden{{end}}>{{t .Lang "This filter only applies to EPUB documents"}}</span>{{end}}
                     {{if .HasFixedDocs}}<span class="size-help" data-size-help="pages" {{if ne $unit "pages"}}hidden{{end}}>{{t .Lang "This filter only applies to PDF documents"}}</span>{{end}}
-                </div>
-                <div class="size-legacy-notice text-muted small{{if not $preserveLegacy}} d-none{{end}}">
-                    {{t .Lang "Legacy size filters remain active until Size is edited or cleared."}}
-                    {{if and $hasTime (ne $unit "reading-time")}}{{t .Lang "Reading time"}}: {{if $timeFrom}}{{$timeFrom}}{{else}}–{{end}} - {{if $timeTo}}{{$timeTo}}{{else}}–{{end}} {{t .Lang "Hours"}}.{{end}}
-                    {{if and $hasPages (ne $unit "pages")}}{{t .Lang "Pages"}}: {{if $pagesFrom}}{{$pagesFrom}}{{else}}–{{end}} - {{if $pagesTo}}{{$pagesTo}}{{else}}–{{end}}.{{end}}
                 </div>
             </div>
         </div>

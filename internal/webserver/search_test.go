@@ -144,15 +144,17 @@ func TestSizeFilterRendering(t *testing.T) {
 		files       []string
 		path        string
 		time, pages bool
-		legacy      bool
 		selected    string
+		from, to    string
 	}{
-		{"no formats", nil, "/search?est-read-time-from=2&pages-to=100", false, false, true, ""},
-		{"epub only", []string{"testdata/library/metadata.epub"}, "/", true, false, false, "reading-time"},
-		{"pdf only", []string{"testdata/library/metadata.pdf"}, "/", false, true, false, "pages"},
-		{"both formats", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?size-type=pages&size-from=20", true, true, false, "pages"},
-		{"both legacy ranges", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?est-read-time-from=2&pages-to=100", true, true, true, "reading-time"},
-		{"unavailable legacy range", []string{"testdata/library/metadata.pdf"}, "/search?est-read-time-from=2", false, true, true, "pages"},
+		{"no formats", nil, "/search?est-read-time-from=2&pages-to=100", false, false, "", "", ""},
+		{"epub only", []string{"testdata/library/metadata.epub"}, "/", true, false, "reading-time", "", ""},
+		{"pdf only", []string{"testdata/library/metadata.pdf"}, "/", false, true, "pages", "", ""},
+		{"both formats", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?size-type=pages&size-from=20", true, true, "pages", "20", ""},
+		{"legacy time", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?est-read-time-from=2", true, true, "reading-time", "2", ""},
+		{"legacy pages", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?pages-to=100", true, true, "pages", "", "100"},
+		{"both legacy ranges", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?est-read-time-from=2&pages-to=100", true, true, "reading-time", "2", ""},
+		{"unavailable legacy range", []string{"testdata/library/metadata.pdf"}, "/search?est-read-time-from=2", false, true, "pages", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,32 +206,21 @@ func TestSizeFilterRendering(t *testing.T) {
 					t.Errorf("visible instruction is for %q, want %q", value, tt.selected)
 				}
 			}
-			if tt.legacy && (tt.time || tt.pages) && filter.Find(".size-legacy-notice:not(.d-none)").Length() != 1 {
-				t.Error("expected visible legacy notice")
+			if doc.Find(`[name="est-read-time-from"], [name="est-read-time-to"], [name="pages-from"], [name="pages-to"]`).Length() != 0 {
+				t.Error("legacy query parameters must not be rendered as form fields")
 			}
-			if tt.name == "both formats" {
-				if value, _ := filter.Find(`input[name="size-from"]`).Attr("value"); value != "20" {
-					t.Errorf("size-from = %q", value)
-				}
-			}
-			if tt.name == "both legacy ranges" || tt.name == "no formats" {
-				for name, want := range map[string]string{"est-read-time-from": "2", "pages-to": "100"} {
+			if tt.selected != "" {
+				for name, want := range map[string]string{"size-from": tt.from, "size-to": tt.to} {
 					if value, _ := filter.Find(`input[name="` + name + `"]`).Attr("value"); value != want {
 						t.Errorf("%s = %q, want %q", name, value, want)
 					}
 				}
-			}
-			if tt.name == "both legacy ranges" {
-				if value, _ := filter.Find(`input[name="size-type"]`).Attr("value"); value != "" {
-					t.Errorf("legacy size type must remain empty, got %q", value)
+				wantType := ""
+				if tt.from != "" || tt.to != "" {
+					wantType = tt.selected
 				}
-				if !strings.Contains(filter.Find(".size-legacy-notice").Text(), "100") {
-					t.Error("legacy notice must show the additional range")
-				}
-			}
-			if tt.name == "unavailable legacy range" {
-				if value, _ := filter.Find(`input[name="est-read-time-from"]`).Attr("value"); value != "2" {
-					t.Errorf("unavailable legacy range was not preserved: %q", value)
+				if value, _ := filter.Find(`input[name="size-type"]`).Attr("value"); value != wantType {
+					t.Errorf("size-type = %q, want %q", value, wantType)
 				}
 			}
 		})

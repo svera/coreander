@@ -82,28 +82,23 @@ test('score range clear button refreshes after form values are synchronized', ()
     }
 })
 
-test('size edits remove legacy constraints and switching units clears the bounds', () => {
+test('switching size units clears the bounds and updates the help', () => {
     const makeControl = value => Object.assign(new EventTarget(), { value, tagName: 'INPUT' })
     const unit = makeControl('reading-time')
     const type = makeControl('')
     const bounds = [makeControl('1'), makeControl('3')]
-    const legacy = [makeControl('1'), makeControl('3'), makeControl('100')]
     const help = [{ dataset: { sizeHelp: 'reading-time' } }, { dataset: { sizeHelp: 'pages' } }]
-    const notice = { classList: { toggle: (_, hidden) => { notice.hidden = hidden } } }
     const filter = {
-        querySelector: selector => ({ '.size-unit': unit, '.size-type': type, '.size-legacy-notice': notice })[selector],
-        querySelectorAll: selector => ({ '.size-bound': bounds, '.size-legacy': legacy, '.size-help': help })[selector] || [],
+        querySelector: selector => ({ '.size-unit': unit, '.size-type': type })[selector],
+        querySelectorAll: selector => ({ '.size-bound': bounds, '.size-help': help })[selector] || [],
     }
     initSizeFilter({ querySelector: () => filter })
-    assert.equal(notice.hidden, false)
     assert.equal(bounds[0].max, '1000')
     assert.deepEqual(help.map(element => element.hidden), [false, true])
 
     bounds[0].value = '2'
     bounds[0].dispatchEvent(new Event('input'))
     assert.equal(type.value, 'reading-time')
-    assert.deepEqual(legacy.map(input => input.value), ['', '', ''])
-    assert.equal(notice.hidden, true)
 
     unit.value = 'pages'
     unit.dispatchEvent(new Event('change'))
@@ -122,18 +117,17 @@ test('size edits remove legacy constraints and switching units clears the bounds
     assert.deepEqual(help.map(element => element.hidden), [false, true])
 })
 
-test('clearing size removes hidden legacy ranges but keeps the selected unit', () => {
+test('clearing size removes the range but keeps the selected unit', () => {
     const makeControl = (value, isUnit = false) => Object.assign(new EventTarget(), {
         value, tagName: isUnit ? 'SELECT' : 'INPUT', matches: selector => isUnit && selector === '.size-unit',
     })
-    const bounds = [makeControl(''), makeControl('')]
+    const bounds = [makeControl('2'), makeControl('')]
     const unit = makeControl('pages', true)
-    const type = makeControl('')
-    const legacy = [makeControl('2')]
+    const type = makeControl('pages')
     const button = new EventTarget()
     const filter = {
         querySelector: selector => ({ '.size-unit': unit, '.size-type': type })[selector],
-        querySelectorAll: selector => ({ '.size-bound': bounds, '.size-legacy': legacy })[selector] || [],
+        querySelectorAll: selector => selector === '.size-bound' ? bounds : [],
     }
     const group = {
         closest: () => filter,
@@ -149,18 +143,19 @@ test('clearing size removes hidden legacy ranges but keeps the selected unit', (
     initClearRangeControls(panel)
     assert.equal(button.disabled, false)
     button.dispatchEvent(new Event('click', { cancelable: true }))
-    assert.equal(legacy[0].value, '')
+    assert.equal(bounds[0].value, '')
+    assert.equal(type.value, '')
     assert.equal(unit.value, 'pages')
     assert.equal(button.disabled, true)
 })
 
-test('form synchronization copies the unit after the legacy values', () => {
+test('form synchronization copies the unit after the size values', () => {
     const sourceUnit = Object.assign(new EventTarget(), { value: 'pages' })
     const targetUnit = Object.assign(new EventTarget(), { value: 'reading-time' })
-    const sourceInput = { name: 'pages-to', value: '100' }
-    const targetInput = { name: 'pages-to', value: '' }
+    const sourceInput = { name: 'size-to', value: '100' }
+    const targetInput = { name: 'size-to', value: '' }
     const source = { elements: [sourceInput], querySelector: () => sourceUnit }
-    const target = { elements: { 'pages-to': targetInput }, querySelector: () => targetUnit }
+    const target = { elements: { 'size-to': targetInput }, querySelector: () => targetUnit }
     let copiedValue
     targetUnit.addEventListener('size-sync', () => { copiedValue = targetInput.value })
     copyFormValues(source, target)
@@ -168,20 +163,20 @@ test('form synchronization copies the unit after the legacy values', () => {
     assert.equal(copiedValue, '100')
 })
 
-test('clear all removes hidden legacy ranges before refreshing range controls', () => {
+test('clear all removes the size type before refreshing range controls', () => {
     const oldDocument = globalThis.document
     const oldObserver = globalThis.MutationObserver
     globalThis.document = { getElementById: () => null }
     globalThis.MutationObserver = class { observe() {} }
     try {
-        const legacy = { value: '100', tagName: 'INPUT' }
-        const type = { value: '', tagName: 'INPUT' }
+        const type = { value: 'pages', tagName: 'INPUT' }
+        const bound = { value: '100', tagName: 'INPUT', closest: () => null }
         const button = new EventTarget()
         const panel = new EventTarget()
         panel.querySelector = selector => selector === '.clear-all-filters' ? button : null
         panel.querySelectorAll = selector => {
-            if (selector === '.size-legacy') return [legacy]
-            if (selector === '.size-legacy, .size-type') return [legacy, type]
+            if (selector === 'input[type="search"], input[type="text"], input[type="number"]') return [bound]
+            if (selector === '.size-type') return [type]
             return []
         }
         panel.contains = () => false
@@ -190,7 +185,8 @@ test('clear all removes hidden legacy ranges before refreshing range controls', 
         let refreshed = false
         initClearAllFilters(panel, form, {
             resetRangeControls: () => {
-                assert.equal(legacy.value, '')
+                assert.equal(type.value, '')
+                bound.value = ''
                 refreshed = true
             },
         })
