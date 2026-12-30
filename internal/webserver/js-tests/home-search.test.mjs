@@ -33,6 +33,8 @@ test('empty home advanced search does not submit', () => {
             { name: 'review-score-from', value: '', tagName: 'SELECT' },
             { name: 'review-score-to', value: '', tagName: 'SELECT' },
             { name: 'pages-from', value: '0', tagName: 'INPUT' },
+            { name: '', value: 'reading-time', tagName: 'SELECT' },
+            { name: 'size-type', value: '', tagName: 'INPUT' },
         ],
     }
     const params = context.collectPanelParams(panel, () => {}, 'documents')

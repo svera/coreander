@@ -1,6 +1,6 @@
 "use strict"
 
-import { initClearAllFilters, initClearRangeControls, initDateControls, syncSearchTypeFromPane, tabTypeFromEvent, setActivePanelInputs } from './search-filter-utils.js'
+import { initClearAllFilters, initClearRangeControls, initDateControls, initSizeFilter, syncSearchTypeFromPane, tabTypeFromEvent, setActivePanelInputs } from './search-filter-utils.js'
 
 const STORAGE_KEY = "coreander-home-search-tab"
 const DOC_PANEL  = 'home-search-documents-panel'
@@ -113,6 +113,7 @@ function initHomeSearch() {
 
     const docFilters = docPanel?.querySelector("#document-search-filters")
     const authorFilters = authorPanel?.querySelector("#author-search-filters")
+    if (docFilters) initSizeFilter(docFilters)
     ;[
         { filters: docFilters, resetDateControls: documentDateControls.reset },
         { filters: authorFilters, resetDateControls: authorDateControls.reset },

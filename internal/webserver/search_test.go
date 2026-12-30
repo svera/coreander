@@ -2,6 +2,7 @@ package webserver_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -13,8 +14,46 @@ import (
 	"github.com/svera/coreander/v5/internal/index"
 	"github.com/svera/coreander/v5/internal/metadata"
 	"github.com/svera/coreander/v5/internal/webserver"
+	"github.com/svera/coreander/v5/internal/webserver/controller/search"
 	"github.com/svera/coreander/v5/internal/webserver/infrastructure"
 )
+
+func TestParseDocumentSize(t *testing.T) {
+	tests := []struct {
+		name, query                        string
+		timeFrom, timeTo, pageFrom, pageTo float64
+		status                             int
+	}{
+		{"both legacy ranges", "?est-read-time-from=1&pages-to=80", 1, 0, 0, 80, 200},
+		{"new time overrides legacy", "?size-type=reading-time&size-from=3&size-to=1&pages-from=40", 1, 3, 0, 0, 200},
+		{"new pages overrides legacy", "?size-type=pages&size-to=80&est-read-time-from=1", 0, 0, 0, 80, 200},
+		{"empty new type preserves legacy", "?size-type=&size-from=3&pages-from=40", 0, 0, 40, 0, 200},
+		{"invalid unit", "?size-type=unknown&size-from=1", 0, 0, 0, 0, 400},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := fiber.New()
+			var fields index.SearchFields
+			app.Get("/", func(c fiber.Ctx) error {
+				var err error
+				fields, err = search.ParseDocumentSearchQuery(c, 250)
+				return err
+			})
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/"+tt.query, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tt.status {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.status)
+			}
+			if fields.EstReadTimeFrom != tt.timeFrom || fields.EstReadTimeTo != tt.timeTo ||
+				fields.PagesFrom != tt.pageFrom || fields.PagesTo != tt.pageTo {
+				t.Fatalf("unexpected ranges: %+v", fields)
+			}
+		})
+	}
+}
 
 func TestLanguageFilterVisibility(t *testing.T) {
 	cases := []struct {
@@ -94,6 +133,104 @@ func TestLanguageFilterVisibility(t *testing.T) {
 						t.Error("Expected selected language to be preserved")
 					}
 				})
+			}
+		})
+	}
+}
+
+func TestSizeFilterRendering(t *testing.T) {
+	tests := []struct {
+		name        string
+		files       []string
+		path        string
+		time, pages bool
+		legacy      bool
+		selected    string
+	}{
+		{"no formats", nil, "/search?est-read-time-from=2&pages-to=100", false, false, true, ""},
+		{"epub only", []string{"testdata/library/metadata.epub"}, "/", true, false, false, "reading-time"},
+		{"pdf only", []string{"testdata/library/metadata.pdf"}, "/", false, true, false, "pages"},
+		{"both formats", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?size-type=pages&size-from=20", true, true, false, "pages"},
+		{"both legacy ranges", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?est-read-time-from=2&pages-to=100", true, true, true, "reading-time"},
+		{"unavailable legacy range", []string{"testdata/library/metadata.pdf"}, "/search?est-read-time-from=2", false, true, true, "pages"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs := loadFilesInMemoryFs(tt.files)
+			cfg := defaultTestConfig()
+			cfg.TextRankEnabled = true
+			app := bootstrapApp(infrastructure.Connect(":memory:", 250), &infrastructure.NoEmail{}, fs, cfg)
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			req.Header.Set("Accept-Language", "en")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			doc, err := goquery.NewDocumentFromReader(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prefix := "#document-search-filters"
+			if tt.path != "/" {
+				prefix = "#document-search-filters-sidebar"
+			}
+			filter := doc.Find(prefix + " .size-filter")
+			if got := filter.Find(".size-unit").Length() > 0; got != (tt.time || tt.pages) {
+				t.Fatalf("size control visible = %v", got)
+			}
+			if (tt.time || tt.pages) && filter.Find(".input-group > .input-group-text > select.size-unit").Length() != 1 {
+				t.Error("expected the unit selector inside an input-group add-on")
+			}
+			for value, want := range map[string]bool{"reading-time": tt.time, "pages": tt.pages} {
+				if got := filter.Find(`option[value="`+value+`"]`).Length() > 0; got != want {
+					t.Errorf("%s option present = %v", value, got)
+				}
+			}
+			if tt.selected != "" && filter.Find(`option[value="`+tt.selected+`"][selected]`).Length() != 1 {
+				t.Errorf("expected selected unit %s", tt.selected)
+			}
+			if tt.time && strings.TrimSpace(filter.Find(`option[value="reading-time"]`).Text()) != "Hours" {
+				t.Error("expected reading time option to show Hours")
+			}
+			if tt.selected != "" {
+				visibleHelp := filter.Find(".size-help:not([hidden])")
+				if visibleHelp.Length() != 1 {
+					t.Errorf("expected one visible size instruction, got %d", visibleHelp.Length())
+				} else if value, _ := visibleHelp.Attr("data-size-help"); value != tt.selected {
+					t.Errorf("visible instruction is for %q, want %q", value, tt.selected)
+				}
+			}
+			if tt.legacy && (tt.time || tt.pages) && filter.Find(".size-legacy-notice:not(.d-none)").Length() != 1 {
+				t.Error("expected visible legacy notice")
+			}
+			if tt.name == "both formats" {
+				if value, _ := filter.Find(`input[name="size-from"]`).Attr("value"); value != "20" {
+					t.Errorf("size-from = %q", value)
+				}
+			}
+			if tt.name == "both legacy ranges" || tt.name == "no formats" {
+				for name, want := range map[string]string{"est-read-time-from": "2", "pages-to": "100"} {
+					if value, _ := filter.Find(`input[name="` + name + `"]`).Attr("value"); value != want {
+						t.Errorf("%s = %q, want %q", name, value, want)
+					}
+				}
+			}
+			if tt.name == "both legacy ranges" {
+				if value, _ := filter.Find(`input[name="size-type"]`).Attr("value"); value != "" {
+					t.Errorf("legacy size type must remain empty, got %q", value)
+				}
+				if !strings.Contains(filter.Find(".size-legacy-notice").Text(), "100") {
+					t.Error("legacy notice must show the additional range")
+				}
+			}
+			if tt.name == "unavailable legacy range" {
+				if value, _ := filter.Find(`input[name="est-read-time-from"]`).Attr("value"); value != "2" {
+					t.Errorf("unavailable legacy range was not preserved: %q", value)
+				}
 			}
 		})
 	}

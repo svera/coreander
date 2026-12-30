@@ -68,6 +68,12 @@ export function copyFormValues(sourceForm, targetForm) {
             }
         }
     }
+    const sourceUnit = sourceForm.querySelector('.size-unit')
+    const targetUnit = targetForm.querySelector('.size-unit')
+    if (sourceUnit && targetUnit) {
+        targetUnit.value = sourceUnit.value
+        targetUnit.dispatchEvent(new Event('size-sync', { bubbles: true }))
+    }
 }
 
 function yearForDisplay(yearStr) {
@@ -99,6 +105,7 @@ export function applyHiddenDatesToVisible(container) {
 }
 
 function hasValue(input) {
+    if (input.matches?.('.size-unit')) return false
     return input.value.trim() !== '' && (input.tagName === 'SELECT' || input.value !== '0')
 }
 
@@ -112,7 +119,9 @@ function updateDateClearButtonState(dateControl) {
 function updateRangeClearButtonState(group) {
     const clearButton = group.querySelector('.clear-range-control')
     if (!clearButton) return
-    clearButton.disabled = !Array.from(group.querySelectorAll('input, select')).some(hasValue)
+    const legacy = group.closest?.('.size-filter')?.querySelectorAll('.size-legacy') || []
+    clearButton.disabled = !Array.from(group.querySelectorAll('input, select')).some(hasValue) &&
+        !Array.from(legacy).some(hasValue)
 }
 
 function resetDateControl(dateControl) {
@@ -128,8 +137,42 @@ function resetDateControl(dateControl) {
 }
 
 function resetRangeGroup(group) {
-    group.querySelectorAll('input, select').forEach(input => { input.value = '' })
+    group.querySelectorAll('input, select').forEach(input => {
+        if (!input.matches?.('.size-unit')) input.value = ''
+    })
     updateRangeClearButtonState(group)
+}
+
+export function initSizeFilter(searchFilters) {
+    const filter = searchFilters.querySelector('.size-filter')
+    if (!filter) return
+    const unit = filter.querySelector('.size-unit')
+    const type = filter.querySelector('.size-type')
+    const bounds = Array.from(filter.querySelectorAll('.size-bound'))
+    const legacy = Array.from(filter.querySelectorAll('.size-legacy'))
+    const help = Array.from(filter.querySelectorAll('.size-help'))
+    const notice = filter.querySelector('.size-legacy-notice')
+
+    function refresh() {
+        bounds.forEach(input => { input.max = unit.value === 'pages' ? '10000' : '1000' })
+        help.forEach(element => { element.hidden = element.dataset.sizeHelp !== unit.value })
+        if (notice) notice.classList.toggle('d-none', !legacy.some(hasValue))
+    }
+
+    function update() {
+        legacy.forEach(input => { input.value = '' })
+        type.value = bounds.some(hasValue) ? unit.value : ''
+        refresh()
+    }
+
+    if (!unit || !type) return
+    bounds.forEach(input => input.addEventListener('input', update))
+    unit.addEventListener('change', () => {
+        bounds.forEach(input => { input.value = '' })
+        update()
+    })
+    unit.addEventListener('size-sync', refresh)
+    refresh()
 }
 
 export function initDateControls(searchFilters, searchFiltersForm) {
@@ -206,6 +249,7 @@ export function initClearRangeControls(searchFilters) {
 
     searchFilters.addEventListener('input', updateClearButtons)
     searchFilters.addEventListener('change', updateClearButtons)
+    searchFilters.addEventListener('size-sync', updateClearButtons)
 
     searchFilters.querySelectorAll('.clear-range-control').forEach(clearLink => {
         const group = clearLink.closest('.input-group')
@@ -247,14 +291,15 @@ function hasActiveFilters(searchFilters, searchFiltersForm) {
     const hasDateFilter = Array.from(searchFilters.querySelectorAll('.date-control .input-year')).some(hasValue)
     if (hasDateFilter) return true
 
-    const hasSelectFilter = Array.from(searchFilters.querySelectorAll('select')).some(el => !isInDateControl(el) && el.value !== '')
+    const hasSelectFilter = Array.from(searchFilters.querySelectorAll('select')).some(el => !isInDateControl(el) && hasValue(el))
     if (hasSelectFilter) return true
 
     const hasCheckboxFilter = Array.from(searchFilters.querySelectorAll('input[type="checkbox"]')).some(el => el.checked)
     if (hasCheckboxFilter) return true
 
     const subjectsHiddenInput = searchFilters.querySelector('input[name="subjects"]')
-    return Boolean(subjectsHiddenInput && subjectsHiddenInput.value.trim() !== '')
+    return Boolean(subjectsHiddenInput && subjectsHiddenInput.value.trim() !== '') ||
+        Array.from(searchFilters.querySelectorAll('.size-legacy')).some(hasValue)
 }
 
 export function initClearAllFilters(searchFilters, searchFiltersForm, { resetDateControls, resetRangeControls } = {}) {
@@ -267,6 +312,7 @@ export function initClearAllFilters(searchFilters, searchFiltersForm, { resetDat
 
     searchFilters.addEventListener('input', updateClearAllButtonState)
     searchFilters.addEventListener('change', updateClearAllButtonState)
+    searchFilters.addEventListener('size-sync', updateClearAllButtonState)
     searchFiltersForm.addEventListener('input', updateClearAllButtonState)
     searchFiltersForm.addEventListener('change', updateClearAllButtonState)
     new MutationObserver(updateClearAllButtonState).observe(searchFilters, { childList: true, subtree: true })
@@ -283,13 +329,15 @@ export function initClearAllFilters(searchFilters, searchFiltersForm, { resetDat
         const navSearchbox = document.getElementById('searchbox')
         if (navSearchbox) navSearchbox.value = ''
         searchFilters.querySelectorAll('select').forEach(select => {
-            select.value = ''
+            if (!select.matches('.size-unit')) select.value = ''
         })
         searchFilters.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
             checkbox.checked = false
         })
         resetDateControls?.()
+        searchFilters.querySelectorAll('.size-legacy, .size-type').forEach(input => { input.value = '' })
         resetRangeControls?.()
+        searchFilters.querySelectorAll('.size-unit').forEach(unit => unit.dispatchEvent(new Event('size-sync', { bubbles: true })))
 
         const subjectsHiddenInput = searchFilters.querySelector('input[name="subjects"]')
         if (subjectsHiddenInput) subjectsHiddenInput.value = ''
@@ -485,6 +533,7 @@ export function initSearchFilters(searchFilters, { syncOffcanvas, beforeSidebarA
     const searchFiltersForm = searchFilters.closest('form')
     if (!searchFiltersForm) return
 
+    initSizeFilter(searchFilters)
     const { compose: composeDateControls, reset: resetDateControls } = initDateControls(searchFilters, searchFiltersForm)
     const resetRangeControls = initClearRangeControls(searchFilters)
     initClearAllFilters(searchFilters, searchFiltersForm, { resetDateControls, resetRangeControls })

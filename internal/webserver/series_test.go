@@ -102,6 +102,9 @@ func TestSeriesFilters(t *testing.T) {
 		{"inclusive date boundary", "?pub-date-to=2020-01-01", []string{"First volume", "Third volume"}},
 		{"reading time", "?est-read-time-from=1&est-read-time-to=1", []string{"First volume"}},
 		{"pages", "?pages-from=100&pages-to=100", []string{"Third volume"}},
+		{"size reading time", "?size-type=reading-time&size-from=1&size-to=1", []string{"First volume"}},
+		{"size pages", "?size-type=pages&size-from=100&size-to=100", []string{"Third volume"}},
+		{"both legacy size filters", "?est-read-time-from=1&pages-to=100", nil},
 		{"combined filters and sort", "?language=en&subjects=fiction&sort-by=number-desc", []string{"Third volume", "First volume"}},
 		{"no matching documents", "?subjects=non-existing-subject", nil},
 		{"out of range page", "?page=99", nil},
@@ -150,7 +153,7 @@ func TestSeriesFilters(t *testing.T) {
 						t.Error("Expected responsive document filters panel")
 					}
 					button := doc.Find("#series-list-header button[data-bs-toggle=offcanvas]")
-					if tc.query == "?subjects=non-existing-subject" {
+					if len(tc.titles) == 0 && tc.query != "?page=99" {
 						if button.Length() != 0 {
 							t.Error("Unexpected mobile filters button with no results")
 						}
