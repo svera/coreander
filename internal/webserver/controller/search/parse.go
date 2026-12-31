@@ -11,8 +11,8 @@ import (
 )
 
 // ParseDocumentSearchQuery reads document search/filter query params (search,
-// language, subjects, similar, sort-by, pub-date-from/to, est-read-time-from/to,
-// pages-from/to, review score, illustrated-only) into an index.SearchFields.
+// language, subjects, similar, sort-by, pub-date-from/to, size and legacy
+// reading-time/pages ranges, review score, illustrated-only) into SearchFields.
 func ParseDocumentSearchQuery(c fiber.Ctx, wordsPerMinute float64) (index.SearchFields, error) {
 	searchFields := index.SearchFields{
 		Keywords:            c.Query("search"),
@@ -28,6 +28,19 @@ func ParseDocumentSearchQuery(c fiber.Ctx, wordsPerMinute float64) (index.Search
 		DataSourceScoreFrom: fiber.Query[float64](c, "review-score-from", 0),
 		DataSourceScoreTo:   new(fiber.Query[float64](c, "review-score-to", 5)),
 		IllustratedOnly:     c.Query("illustrated-only") == "on" || c.Query("illustrated-only") == "1",
+	}
+	switch c.Query("size-type") {
+	case "":
+	case "reading-time":
+		searchFields.EstReadTimeFrom = fiber.Query[float64](c, "size-from", 0)
+		searchFields.EstReadTimeTo = fiber.Query[float64](c, "size-to", 0)
+		searchFields.PagesFrom, searchFields.PagesTo = 0, 0
+	case "pages":
+		searchFields.PagesFrom = fiber.Query[float64](c, "size-from", 0)
+		searchFields.PagesTo = fiber.Query[float64](c, "size-to", 0)
+		searchFields.EstReadTimeFrom, searchFields.EstReadTimeTo = 0, 0
+	default:
+		return searchFields, fiber.NewError(fiber.StatusBadRequest, "invalid size type")
 	}
 	// Preserve existing links using the former no-score query value.
 	if c.Query("review-score-from") == "none" || c.Query("review-score-to") == "none" {
