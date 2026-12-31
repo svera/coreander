@@ -14,6 +14,7 @@ import (
 	"github.com/gofiber/template/html/v3"
 	"github.com/gosimple/slug"
 	"github.com/svera/coreander/v5/internal/i18n"
+	"github.com/svera/coreander/v5/internal/index"
 )
 
 var groupedCount = regexp.MustCompile(`^[0-9]{1,3}(?:,[0-9]{3})+$`)
@@ -72,6 +73,8 @@ func TemplateEngine(viewsFS fs.FS, translator i18n.Translator, assetVersion stri
 	})
 
 	engine.AddFunc("notLast", notLast[string])
+
+	engine.AddFunc("sizeFilter", sizeFilter)
 
 	engine.AddFunc("basename", func(path string) string {
 		return filepath.Base(path)
@@ -167,4 +170,22 @@ func TemplateEngine(viewsFS fs.FS, translator i18n.Translator, assetVersion stri
 
 func notLast[V any](slice []V, index int) bool {
 	return index < len(slice)-1
+}
+
+type sizeFilterView struct {
+	Type     string
+	From, To float64
+}
+
+func sizeFilter(hasReflowable, hasFixed bool, fields ...index.SearchFields) sizeFilterView {
+	var search index.SearchFields
+	if len(fields) > 0 {
+		search = fields[0]
+	}
+	hasTime := search.EstReadTimeFrom != 0 || search.EstReadTimeTo != 0
+	hasPages := search.PagesFrom != 0 || search.PagesTo != 0
+	if !hasReflowable || (hasPages && !hasTime && hasFixed) {
+		return sizeFilterView{Type: "pages", From: search.PagesFrom, To: search.PagesTo}
+	}
+	return sizeFilterView{Type: "reading-time", From: search.EstReadTimeFrom, To: search.EstReadTimeTo}
 }

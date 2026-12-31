@@ -152,9 +152,11 @@ func TestSizeFilterRendering(t *testing.T) {
 		{"pdf only", []string{"testdata/library/metadata.pdf"}, "/", false, true, "pages", "", ""},
 		{"both formats", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?size-type=pages&size-from=20", true, true, "pages", "20", ""},
 		{"legacy time", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?est-read-time-from=2", true, true, "reading-time", "2", ""},
+		{"legacy time upper bound", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?est-read-time-to=3", true, true, "reading-time", "", "3"},
 		{"legacy pages", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?pages-to=100", true, true, "pages", "", "100"},
 		{"both legacy ranges", []string{"testdata/library/metadata.epub", "testdata/library/metadata.pdf"}, "/search?est-read-time-from=2&pages-to=100", true, true, "reading-time", "2", ""},
 		{"unavailable legacy range", []string{"testdata/library/metadata.pdf"}, "/search?est-read-time-from=2", false, true, "pages", "", ""},
+		{"both ranges with only pdf", []string{"testdata/library/metadata.pdf"}, "/search?est-read-time-from=2&pages-to=100", false, true, "pages", "", "100"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

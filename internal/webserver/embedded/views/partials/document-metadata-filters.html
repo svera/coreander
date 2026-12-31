@@ -76,45 +76,38 @@
         </div>
     </div>
 </fieldset>
-{{$timeFrom := 0.0}}{{$timeTo := 0.0}}{{$pagesFrom := 0.0}}{{$pagesTo := 0.0}}
-{{if .SearchFields}}
-    {{$timeFrom = .SearchFields.EstReadTimeFrom}}{{$timeTo = .SearchFields.EstReadTimeTo}}
-    {{$pagesFrom = .SearchFields.PagesFrom}}{{$pagesTo = .SearchFields.PagesTo}}
-{{end}}
-{{$hasTime := or $timeFrom $timeTo}}
-{{$hasPages := or $pagesFrom $pagesTo}}
-{{$unit := "reading-time"}}
-{{if or (not .HasReflowableDocs) (and $hasPages (not $hasTime) .HasFixedDocs)}}{{$unit = "pages"}}{{end}}
-{{$from := 0.0}}{{$to := 0.0}}
-{{if eq $unit "reading-time"}}{{$from = $timeFrom}}{{$to = $timeTo}}{{else}}{{$from = $pagesFrom}}{{$to = $pagesTo}}{{end}}
 <div class="size-filter">
     {{if or .HasReflowableDocs .HasFixedDocs}}
+    {{$size := sizeFilter (or .HasReflowableDocs false) (or .HasFixedDocs false)}}
+    {{if .SearchFields}}
+        {{$size = sizeFilter (or .HasReflowableDocs false) (or .HasFixedDocs false) .SearchFields}}
+    {{end}}
     <fieldset class="mt-4">
         <legend class="fs-5"><i class="bi bi-book me-3"></i>{{t .Lang "Size"}}</legend>
         <div class="row">
             <div class="col-12 px-0">
                 <div class="input-group input-group-sm">
                     <div class="form-floating">
-                        <input class="form-control size-bound" type="number" value="{{if $from}}{{$from}}{{end}}" min="0" max="{{if eq $unit "pages"}}10000{{else}}1000{{end}}" step="1" name="size-from" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-from" placeholder='{{t .Lang "From"}}'>
+                        <input class="form-control size-bound" type="number" value="{{if $size.From}}{{$size.From}}{{end}}" min="0" max="{{if eq $size.Type "pages"}}10000{{else}}1000{{end}}" step="1" name="size-from" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-from" placeholder='{{t .Lang "From"}}'>
                         <label for="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-from">{{t .Lang "From"}}</label>
                     </div>
                     <div class="form-floating">
-                        <input class="form-control size-bound" type="number" value="{{if $to}}{{$to}}{{end}}" min="0" max="{{if eq $unit "pages"}}10000{{else}}1000{{end}}" step="1" name="size-to" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-to" placeholder='{{t .Lang "To"}}'>
+                        <input class="form-control size-bound" type="number" value="{{if $size.To}}{{$size.To}}{{end}}" min="0" max="{{if eq $size.Type "pages"}}10000{{else}}1000{{end}}" step="1" name="size-to" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-to" placeholder='{{t .Lang "To"}}'>
                         <label for="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-to">{{t .Lang "To"}}</label>
                     </div>
                     <label class="visually-hidden" for="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-unit">{{t .Lang "Size unit"}}</label>
                     <span class="input-group-text size-unit-addon p-0">
                         <select class="form-select form-select-sm size-unit border-0 rounded-0 bg-transparent" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-unit">
-                            {{if .HasReflowableDocs}}<option value="reading-time" {{if eq $unit "reading-time"}}selected{{end}}>{{t .Lang "Hours"}}</option>{{end}}
-                            {{if .HasFixedDocs}}<option value="pages" {{if eq $unit "pages"}}selected{{end}}>{{t .Lang "Pages"}}</option>{{end}}
+                            {{if .HasReflowableDocs}}<option value="reading-time" {{if eq $size.Type "reading-time"}}selected{{end}}>{{t .Lang "Hours"}}</option>{{end}}
+                            {{if .HasFixedDocs}}<option value="pages" {{if eq $size.Type "pages"}}selected{{end}}>{{t .Lang "Pages"}}</option>{{end}}
                         </select>
                     </span>
                     <button type="button" class="input-group-text clear-range-control text-muted border-0 bg-transparent" aria-label='{{t .Lang "Clear size"}}' title='{{t .Lang "Clear size"}}'><i class="bi bi-x-lg"></i></button>
                 </div>
-                <input type="hidden" name="size-type" class="size-type" value="{{if or $from $to}}{{$unit}}{{end}}">
+                <input type="hidden" name="size-type" class="size-type" value="{{if or $size.From $size.To}}{{$size.Type}}{{end}}">
                 <div class="text-muted small" aria-live="polite">
-                    {{if .HasReflowableDocs}}<span class="size-help" data-size-help="reading-time" {{if ne $unit "reading-time"}}hidden{{end}}>{{t .Lang "This filter only applies to EPUB documents"}}</span>{{end}}
-                    {{if .HasFixedDocs}}<span class="size-help" data-size-help="pages" {{if ne $unit "pages"}}hidden{{end}}>{{t .Lang "This filter only applies to PDF documents"}}</span>{{end}}
+                    {{if .HasReflowableDocs}}<span class="size-help" data-size-help="reading-time" {{if ne $size.Type "reading-time"}}hidden{{end}}>{{t .Lang "This filter only applies to EPUB documents"}}</span>{{end}}
+                    {{if .HasFixedDocs}}<span class="size-help" data-size-help="pages" {{if ne $size.Type "pages"}}hidden{{end}}>{{t .Lang "This filter only applies to PDF documents"}}</span>{{end}}
                 </div>
             </div>
         </div>
