@@ -3,7 +3,42 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 const source = await readFile(new URL('../embedded/js/search-filter-utils.js', import.meta.url), 'utf8')
-const { copyFormValues, initClearAllFilters, initClearRangeControls, initSizeFilter } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const { copyFormValues, initClearAllFilters, initClearRangeControls, initFilterFormBehavior, initSizeFilter } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+
+test('filter updates mark results for scrolling but sort and tab updates do not', () => {
+    const originals = {
+        document: globalThis.document,
+        window: globalThis.window,
+        history: globalThis.history,
+        FormData: globalThis.FormData,
+    }
+    const form = Object.assign(new EventTarget(), {
+        dataset: {},
+        getAttribute: () => '/search',
+    })
+    const body = new EventTarget()
+    const updates = []
+    globalThis.document = { body, getElementById: id => id === 'search-filters-form' ? form : null }
+    globalThis.window = { htmx: { trigger: (...args) => updates.push(args) } }
+    globalThis.history = { replaceState() {} }
+    globalThis.FormData = class { *entries() { yield ['extension', 'epub'] } }
+    try {
+        initFilterFormBehavior({
+            searchFilters: {},
+            searchFiltersForm: form,
+            composeDateControls() {},
+            syncOffcanvas() {},
+        })
+        form.dispatchEvent(new Event('submit', { cancelable: true }))
+        form._coreanderApplyFilters(false)
+        assert.deepEqual(updates.map(([, event, detail]) => [event, detail.coreanderScrollToResults]), [
+            ['update', true],
+            ['update', false],
+        ])
+    } finally {
+        Object.assign(globalThis, originals)
+    }
+})
 
 for (const tag of ['input', 'select']) {
     test(`range clear controls track and reset ${tag} values`, () => {

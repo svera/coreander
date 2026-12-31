@@ -56,6 +56,8 @@
     requestAnimationFrame(updatePin);
   }
 
+  // The page scroll container is body, not the window.
+  document.body.addEventListener("scroll", onScrollOrResize, { passive: true });
   window.addEventListener("scroll", onScrollOrResize, { passive: true });
   window.addEventListener("resize", onScrollOrResize);
   document.body.addEventListener("htmx:afterSwap", (event) => {
@@ -63,6 +65,15 @@
     if (document.querySelector("#list .search-empty-state") && typeof bootstrap !== "undefined") {
       document.querySelectorAll("#search-filters-sidebar-col .offcanvas-xl.show")
         .forEach((drawer) => bootstrap.Offcanvas.getInstance(drawer)?.hide());
+    }
+    if (pinMediaQuery.matches && event.detail.requestConfig?.triggeringEvent?.detail?.coreanderScrollToResults) {
+      const header = document.querySelector("#list-header, #author-list-header, #series-list-header, #highlight-list-header");
+      if (header) {
+        document.body.scrollTo({
+          top: document.body.scrollTop + header.getBoundingClientRect().top - NAVBAR_CLEARANCE_PX,
+          behavior: "instant",
+        });
+      }
     }
     onScrollOrResize();
   });

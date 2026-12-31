@@ -423,7 +423,7 @@ export function initFilterFormBehavior({
     const resolvedListPath = isListPage ? (sidebarFormForPage.getAttribute('action') || '/search') : listPath
     let applyingFilters = false
 
-    function applyFilters() {
+    function applyFilters(scrollToResults = true) {
         applyingFilters = true
         const sidebarForm = listFormFor(searchFiltersForm)
         if (sidebarForm && isListPage) {
@@ -445,7 +445,7 @@ export function initFilterFormBehavior({
             const queryString = params.toString()
             const url = resolvedListPath + (queryString ? '?' + queryString : '')
             history.replaceState(null, '', url)
-            window.htmx.trigger(document.body, 'update')
+            window.htmx.trigger(document.body, 'update', { coreanderScrollToResults: scrollToResults })
             syncOffcanvas()
         } else {
             composeAllDateControls(searchFiltersForm)
