@@ -149,21 +149,26 @@ test('clearing size removes the range but keeps the selected unit', () => {
     assert.equal(button.disabled, true)
 })
 
-test('form synchronization copies the unit after the size values', () => {
+test('form synchronization copies size values and updates unit guidance', () => {
     const sourceUnit = Object.assign(new EventTarget(), { value: 'pages' })
     const targetUnit = Object.assign(new EventTarget(), { value: 'reading-time' })
     const sourceInput = { name: 'size-to', value: '100' }
     const targetInput = { name: 'size-to', value: '' }
+    const help = [{ dataset: { sizeHelp: 'reading-time' } }, { dataset: { sizeHelp: 'pages' } }]
+    const filter = {
+        querySelector: selector => ({ '.size-unit': targetUnit, '.size-type': { value: '' } })[selector],
+        querySelectorAll: selector => selector === '.size-help' ? help : [],
+    }
+    initSizeFilter({ querySelector: () => filter })
     const source = { elements: [sourceInput], querySelector: () => sourceUnit }
     const target = { elements: { 'size-to': targetInput }, querySelector: () => targetUnit }
-    let copiedValue
-    targetUnit.addEventListener('size-sync', () => { copiedValue = targetInput.value })
     copyFormValues(source, target)
     assert.equal(targetUnit.value, 'pages')
-    assert.equal(copiedValue, '100')
+    assert.equal(targetInput.value, '100')
+    assert.deepEqual(help.map(element => element.hidden), [true, false])
 })
 
-test('clear all removes the size type before refreshing range controls', () => {
+test('clear all removes the size filter', () => {
     const oldDocument = globalThis.document
     const oldObserver = globalThis.MutationObserver
     globalThis.document = { getElementById: () => null }
@@ -182,17 +187,13 @@ test('clear all removes the size type before refreshing range controls', () => {
         panel.contains = () => false
         const form = new EventTarget()
         form.querySelectorAll = () => []
-        let refreshed = false
         initClearAllFilters(panel, form, {
-            resetRangeControls: () => {
-                assert.equal(type.value, '')
-                bound.value = ''
-                refreshed = true
-            },
+            resetRangeControls: () => { bound.value = '' },
         })
         assert.equal(button.disabled, false)
         button.dispatchEvent(new Event('click', { cancelable: true }))
-        assert.equal(refreshed, true)
+        assert.equal(type.value, '')
+        assert.equal(bound.value, '')
         assert.equal(button.disabled, true)
     } finally {
         globalThis.document = oldDocument

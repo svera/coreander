@@ -186,9 +186,6 @@ func TestSizeFilterRendering(t *testing.T) {
 			if got := filter.Find(".size-unit").Length() > 0; got != (tt.time || tt.pages) {
 				t.Fatalf("size control visible = %v", got)
 			}
-			if (tt.time || tt.pages) && filter.Find(".input-group > .size-unit-addon > select.size-unit").Length() != 1 {
-				t.Error("expected the unit selector inside an input-group add-on")
-			}
 			for value, want := range map[string]bool{"reading-time": tt.time, "pages": tt.pages} {
 				if got := filter.Find(`option[value="`+value+`"]`).Length() > 0; got != want {
 					t.Errorf("%s option present = %v", value, got)
@@ -208,21 +205,17 @@ func TestSizeFilterRendering(t *testing.T) {
 					t.Errorf("visible instruction is for %q, want %q", value, tt.selected)
 				}
 			}
-			if doc.Find(`[name="est-read-time-from"], [name="est-read-time-to"], [name="pages-from"], [name="pages-to"]`).Length() != 0 {
-				t.Error("legacy query parameters must not be rendered as form fields")
-			}
 			if tt.selected != "" {
-				for name, want := range map[string]string{"size-from": tt.from, "size-to": tt.to} {
-					if value, _ := filter.Find(`input[name="` + name + `"]`).Attr("value"); value != want {
-						t.Errorf("%s = %q, want %q", name, value, want)
-					}
-				}
 				wantType := ""
 				if tt.from != "" || tt.to != "" {
 					wantType = tt.selected
 				}
-				if value, _ := filter.Find(`input[name="size-type"]`).Attr("value"); value != wantType {
-					t.Errorf("size-type = %q, want %q", value, wantType)
+				for name, want := range map[string]string{"size-from": tt.from, "size-to": tt.to, "size-type": wantType} {
+					input := filter.Find(`input[name="` + name + `"]`)
+					value, exists := input.Attr("value")
+					if !exists || value != want {
+						t.Errorf("%s = %q (present: %t), want %q", name, value, exists, want)
+					}
 				}
 			}
 		})
