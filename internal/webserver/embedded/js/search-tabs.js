@@ -47,7 +47,7 @@ function switchOffcanvasPanes(tabName) {
 function applyFilters() {
     const form = document.getElementById(SIDEBAR_FORM_ID)
     if (form?._coreanderApplyFilters) {
-        form._coreanderApplyFilters()
+        form._coreanderApplyFilters(false)
     } else if (window.htmx) {
         window.htmx.trigger(document.body, "update")
     }
