@@ -184,7 +184,7 @@ func TestSizeFilterRendering(t *testing.T) {
 			if got := filter.Find(".size-unit").Length() > 0; got != (tt.time || tt.pages) {
 				t.Fatalf("size control visible = %v", got)
 			}
-			if (tt.time || tt.pages) && filter.Find(".input-group > .input-group-text > select.size-unit").Length() != 1 {
+			if (tt.time || tt.pages) && filter.Find(".input-group > .size-unit-addon > select.size-unit").Length() != 1 {
 				t.Error("expected the unit selector inside an input-group add-on")
 			}
 			for value, want := range map[string]bool{"reading-time": tt.time, "pages": tt.pages} {

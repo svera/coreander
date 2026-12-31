@@ -103,7 +103,7 @@
                         <label for="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-to">{{t .Lang "To"}}</label>
                     </div>
                     <label class="visually-hidden" for="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-unit">{{t .Lang "Size unit"}}</label>
-                    <span class="input-group-text p-0">
+                    <span class="input-group-text size-unit-addon p-0">
                         <select class="form-select form-select-sm size-unit border-0 rounded-0 bg-transparent" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-unit">
                             {{if .HasReflowableDocs}}<option value="reading-time" {{if eq $unit "reading-time"}}selected{{end}}>{{t .Lang "Hours"}}</option>{{end}}
                             {{if .HasFixedDocs}}<option value="pages" {{if eq $unit "pages"}}selected{{end}}>{{t .Lang "Pages"}}</option>{{end}}
