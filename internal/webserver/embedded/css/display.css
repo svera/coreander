@@ -175,6 +175,22 @@ main .form-control:focus {
     margin-inline: 0;
 }
 
+.size-unit-addon:focus-within {
+    z-index: 5;
+    border-color: #86b7fe;
+    box-shadow: 0 0 0 var(--bs-focus-ring-width) var(--bs-focus-ring-color);
+}
+
+.size-unit-addon .size-unit:focus {
+    box-shadow: none;
+}
+
+@media (forced-colors: active) {
+    .size-unit-addon:focus-within {
+        outline: 2px solid Highlight;
+    }
+}
+
 @media (max-width: 1199.98px) {
     .search-results-layout:has(#list .search-empty-state) > #search-filters-sidebar-col {
         display: block !important;

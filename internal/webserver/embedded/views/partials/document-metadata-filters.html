@@ -76,63 +76,44 @@
         </div>
     </div>
 </fieldset>
-{{if .HasReflowableDocs}}
-<fieldset class="mt-4">
-    <legend class="fs-5"><i class="bi bi-stopwatch me-3"></i>{{t .Lang "Reading time"}} <span class="reading-time-help-popover d-inline-block" role="button" tabindex="0" aria-label='{{t .Lang "This filter only applies to EPUB documents"}}' data-bs-toggle="popover" data-bs-trigger="hover" data-bs-placement="top" data-bs-content="{{t .Lang "This filter only applies to EPUB documents"}}"><i class="bi bi-info-circle text-muted ms-1 small"></i></span></legend>
-    <div class="row">
-        <div class="col-12 px-0">
-            <div class="input-group input-group-sm">
-                {{$estReadTimeFrom := ""}}
-                {{if .SearchFields}}
-                    {{$estReadTimeFrom = .SearchFields.EstReadTimeFrom}}
-                {{end}}
-                <div class="form-floating">
-                    <input class="col-9 col-sm-10 form-control" type="number" value="{{if $estReadTimeFrom}}{{$estReadTimeFrom}}{{end}}" min="0" max="1000" step="1" name="est-read-time-from" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}est-read-time-from" placeholder='{{t .Lang "From"}}'>
-                    <label class="form-label" for="{{if $idPrefix}}{{$idPrefix}}-{{end}}est-read-time-from">{{t .Lang "From"}}</label>
+<div class="size-filter">
+    {{if or .HasReflowableDocs .HasFixedDocs}}
+    {{$size := sizeFilter (or .HasReflowableDocs false) (or .HasFixedDocs false)}}
+    {{if .SearchFields}}
+        {{$size = sizeFilter (or .HasReflowableDocs false) (or .HasFixedDocs false) .SearchFields}}
+    {{end}}
+    <fieldset class="mt-4">
+        <legend class="fs-5"><i class="bi bi-book me-3"></i>{{t .Lang "Size"}}</legend>
+        <div class="row">
+            <div class="col-12 px-0">
+                <div class="input-group input-group-sm">
+                    <div class="form-floating">
+                        <input class="form-control size-bound" type="number" value="{{if $size.From}}{{$size.From}}{{end}}" min="0" max="{{if eq $size.Type "pages"}}10000{{else}}1000{{end}}" step="1" name="size-from" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-from" placeholder='{{t .Lang "From"}}'>
+                        <label for="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-from">{{t .Lang "From"}}</label>
+                    </div>
+                    <div class="form-floating">
+                        <input class="form-control size-bound" type="number" value="{{if $size.To}}{{$size.To}}{{end}}" min="0" max="{{if eq $size.Type "pages"}}10000{{else}}1000{{end}}" step="1" name="size-to" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-to" placeholder='{{t .Lang "To"}}'>
+                        <label for="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-to">{{t .Lang "To"}}</label>
+                    </div>
+                    <label class="visually-hidden" for="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-unit">{{t .Lang "Size unit"}}</label>
+                    <span class="input-group-text size-unit-addon p-0">
+                        <select class="form-select form-select-sm size-unit border-0 rounded-0 bg-transparent" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}size-unit">
+                            {{if .HasReflowableDocs}}<option value="reading-time" {{if eq $size.Type "reading-time"}}selected{{end}}>{{t .Lang "Hours"}}</option>{{end}}
+                            {{if .HasFixedDocs}}<option value="pages" {{if eq $size.Type "pages"}}selected{{end}}>{{t .Lang "Pages"}}</option>{{end}}
+                        </select>
+                    </span>
+                    <button type="button" class="input-group-text clear-range-control text-muted border-0 bg-transparent" aria-label='{{t .Lang "Clear size"}}' title='{{t .Lang "Clear size"}}'><i class="bi bi-x-lg"></i></button>
                 </div>
-                {{$estReadTimeTo := ""}}
-                {{if .SearchFields}}
-                    {{$estReadTimeTo = .SearchFields.EstReadTimeTo}}
-                {{end}}
-                <div class="form-floating">
-                    <input class="col-9 col-sm-10 form-control" type="number" value="{{if $estReadTimeTo}}{{$estReadTimeTo}}{{end}}" min="0" max="1000" step="1" name="est-read-time-to" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}est-read-time-to" placeholder='{{t .Lang "To"}}'>
-                    <label class="form-label" for="{{if $idPrefix}}{{$idPrefix}}-{{end}}est-read-time-to">{{t .Lang "To"}}</label>
+                <input type="hidden" name="size-type" class="size-type" value="{{if or $size.From $size.To}}{{$size.Type}}{{end}}">
+                <div class="text-muted small" aria-live="polite">
+                    {{if .HasReflowableDocs}}<span class="size-help" data-size-help="reading-time" {{if ne $size.Type "reading-time"}}hidden{{end}}>{{t .Lang "This filter only applies to EPUB documents"}}</span>{{end}}
+                    {{if .HasFixedDocs}}<span class="size-help" data-size-help="pages" {{if ne $size.Type "pages"}}hidden{{end}}>{{t .Lang "This filter only applies to PDF documents"}}</span>{{end}}
                 </div>
-                <span class="input-group-text rounded-end">{{t .Lang "Hours"}}</span>
-                <button type="button" class="input-group-text clear-range-control text-muted border-0 bg-transparent" aria-label='{{t .Lang "Clear reading time"}}' title='{{t .Lang "Clear reading time"}}'><i class="bi bi-x-lg"></i></button>
             </div>
         </div>
-    </div>
-</fieldset>
-{{end}}
-{{if .HasFixedDocs}}
-<fieldset class="mt-4">
-    <legend class="fs-5"><i class="bi bi-book me-3"></i>{{t .Lang "Pages"}} <span class="reading-time-help-popover d-inline-block" role="button" tabindex="0" aria-label='{{t .Lang "This filter only applies to PDF documents"}}' data-bs-toggle="popover" data-bs-trigger="hover" data-bs-placement="top" data-bs-content="{{t .Lang "This filter only applies to PDF documents"}}"><i class="bi bi-info-circle text-muted ms-1 small"></i></span></legend>
-    <div class="row">
-        <div class="col-12 px-0">
-            <div class="input-group input-group-sm">
-                {{$pagesFrom := ""}}
-                {{if .SearchFields}}
-                    {{$pagesFrom = .SearchFields.PagesFrom}}
-                {{end}}
-                <div class="form-floating">
-                    <input class="col-9 col-sm-10 form-control" type="number" value="{{if $pagesFrom}}{{$pagesFrom}}{{end}}" min="0" max="10000" step="1" name="pages-from" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}pages-from" placeholder='{{t .Lang "From"}}'>
-                    <label class="form-label" for="{{if $idPrefix}}{{$idPrefix}}-{{end}}pages-from">{{t .Lang "From"}}</label>
-                </div>
-                {{$pagesTo := ""}}
-                {{if .SearchFields}}
-                    {{$pagesTo = .SearchFields.PagesTo}}
-                {{end}}
-                <div class="form-floating">
-                    <input class="col-9 col-sm-10 form-control rounded-end" type="number" value="{{if $pagesTo}}{{$pagesTo}}{{end}}" min="0" max="10000" step="1" name="pages-to" id="{{if $idPrefix}}{{$idPrefix}}-{{end}}pages-to" placeholder='{{t .Lang "To"}}'>
-                    <label class="form-label" for="{{if $idPrefix}}{{$idPrefix}}-{{end}}pages-to">{{t .Lang "To"}}</label>
-                </div>
-                <button type="button" class="input-group-text clear-range-control text-muted border-0 bg-transparent" aria-label='{{t .Lang "Clear pages"}}' title='{{t .Lang "Clear pages"}}'><i class="bi bi-x-lg"></i></button>
-            </div>
-        </div>
-    </div>
-</fieldset>
-{{end}}
+    </fieldset>
+    {{end}}
+</div>
 <fieldset class="mt-4">
     <div class="row">
         <div class="col-12 px-0">
