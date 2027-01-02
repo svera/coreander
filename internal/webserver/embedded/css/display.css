@@ -175,6 +175,35 @@ main .form-control:focus {
     margin-inline: 0;
 }
 
+#search-filters-sidebar-col .fs-5 {
+    font-size: 1rem !important;
+}
+
+#search-filters-sidebar-col .form-control,
+#search-filters-sidebar-col .form-select {
+    min-height: calc(1.5em + 0.5rem + 2px);
+    padding: 0.25rem 0.5rem;
+    font-size: 0.875rem;
+    border-radius: var(--bs-border-radius-sm);
+}
+
+#search-filters-sidebar-col .form-select {
+    padding-right: 2.25rem;
+}
+
+#search-filters-sidebar-col .form-floating > .form-control,
+#search-filters-sidebar-col .form-floating > .form-select {
+    height: 2.75rem;
+    min-height: 2.75rem;
+    padding-top: 1.25rem;
+    padding-bottom: 0.25rem;
+}
+
+#search-filters-sidebar-col .form-floating > label {
+    padding: 0.5rem;
+    font-size: 0.875rem;
+}
+
 .size-unit-addon:focus-within {
     z-index: 5;
     border-color: #86b7fe;
