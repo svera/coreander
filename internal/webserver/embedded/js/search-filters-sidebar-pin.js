@@ -34,13 +34,12 @@
       return;
     }
     const colRect = column.getBoundingClientRect();
-    const stickyRect = sticky.getBoundingClientRect();
 
     if (colRect.top < NAVBAR_CLEARANCE_PX) {
       if (!sticky.classList.contains("is-pinned")) {
         sticky.classList.add("is-pinned");
-        column.style.minHeight = `${stickyRect.height}px`;
       }
+      column.style.minHeight = `min(${sticky.scrollHeight}px, calc(100vh - 7rem))`;
       sticky.style.top = `${NAVBAR_CLEARANCE_PX}px`;
       sticky.style.left = `${colRect.left}px`;
       sticky.style.width = `${colRect.width}px`;

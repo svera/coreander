@@ -262,7 +262,8 @@ main .form-control:focus {
 
     .search-filters-sidebar-sticky.is-pinned {
         position: fixed;
-        /* top, left, width set by script (6rem clearance) so box stays below navbar */
+        max-height: calc(100vh - 7rem);
+        max-height: calc(100dvh - 7rem);
         z-index: 1030; /* above Bootstrap fixed navbar (1030) content */
     }
 }
