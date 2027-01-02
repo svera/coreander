@@ -17,11 +17,12 @@ function setup() {
             contains: name => classes.has(name),
         },
         style: {},
-        getBoundingClientRect: () => ({ height: 400 }),
+        scrollHeight: 400,
     }
+    let columnBottom = 4300
     const column = {
         style: {},
-        getBoundingClientRect: () => ({ top: 300 - body.scrollTop, left: 20, width: 300 }),
+        getBoundingClientRect: () => ({ top: 300 - body.scrollTop, bottom: columnBottom - body.scrollTop, left: 20, width: 300 }),
     }
     let headerTop = 200
     const header = { getBoundingClientRect: () => ({ top: headerTop - body.scrollTop }) }
@@ -56,7 +57,12 @@ function setup() {
         body.dispatchEvent(event)
         flush()
     }
-    return { body, window, media, sticky, column, flush, swap, setHeaderTop: top => { headerTop = top } }
+    return {
+        body, window, media, sticky, column, flush, swap,
+        setHeaderTop: top => { headerTop = top },
+        setColumnBottom: bottom => { columnBottom = bottom },
+        setStickyHeight: height => { sticky.scrollHeight = height },
+    }
 }
 
 test('body scrolling pins and unpins the sidebar after a results swap', () => {
@@ -72,6 +78,46 @@ test('body scrolling pins and unpins the sidebar after a results swap', () => {
     assert.equal(sticky.classList.contains('is-pinned'), false)
     assert.equal(column.style.minHeight, '')
     assert.equal(sticky.style.left, '')
+})
+
+test('pinned sidebar stays below the navbar without shrinking at the results bottom', () => {
+    const { body, window, sticky, column, flush, setColumnBottom, setStickyHeight } = setup()
+    setColumnBottom(1400)
+    body.scrollTop = 500
+    body.dispatchEvent(new Event('scroll'))
+    flush()
+    assert.equal(sticky.style.top, '96px')
+    assert.equal(column.style.minHeight, 'min(400px, calc(100vh - 7rem))')
+    assert.equal(sticky.style.maxHeight, undefined)
+
+    body.scrollTop = 1100
+    body.dispatchEvent(new Event('scroll'))
+    flush()
+    assert.equal(sticky.style.top, '96px')
+    assert.equal(sticky.style.maxHeight, undefined)
+
+    setStickyHeight(250)
+    window.dispatchEvent(new Event('resize'))
+    flush()
+    assert.equal(column.style.minHeight, 'min(250px, calc(100vh - 7rem))')
+    assert.equal(sticky.style.top, '96px')
+    body.scrollTop = 1400
+    body.dispatchEvent(new Event('scroll'))
+    flush()
+    assert.equal(sticky.style.top, '96px')
+    assert.equal(sticky.style.maxHeight, undefined)
+})
+
+test('switching to mobile clears pinning', () => {
+    const { body, window, media, sticky, column, flush } = setup()
+    body.scrollTop = 1000
+    body.dispatchEvent(new Event('scroll'))
+    flush()
+    media.matches = false
+    window.dispatchEvent(new Event('resize'))
+    flush()
+    assert.equal(sticky.classList.contains('is-pinned'), false)
+    assert.equal(column.style.minHeight, '')
 })
 
 test('only desktop filter-driven list swaps scroll to the current results header', () => {
